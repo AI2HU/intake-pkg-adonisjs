@@ -5,6 +5,7 @@ export type IntakeStatus =
   | 'unclear'
   | 'qualified'
   | 'scoped'
+  | 'completed'
   | 'archived'
 
 export type ConsoleLogLevel = 'log' | 'info' | 'warn' | 'error' | 'debug'

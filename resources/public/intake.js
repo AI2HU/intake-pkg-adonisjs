@@ -1,5 +1,5 @@
 ;(() => {
-  const STATUSES = ['received', 'unclear', 'qualified', 'scoped', 'archived']
+  const STATUSES = ['received', 'unclear', 'scoped', 'qualified', 'completed', 'archived']
   const CONSOLE_BUFFER_MAX = 100
   const CONSOLE_LEVELS = ['log', 'info', 'warn', 'error', 'debug']
 
@@ -332,7 +332,12 @@
   }
 
   function canArchive(item) {
-    if (!item || item.intake_status === 'archived' || item.intake_status === 'scoped') {
+    if (
+      !item ||
+      item.intake_status === 'archived' ||
+      item.intake_status === 'scoped' ||
+      item.intake_status === 'completed'
+    ) {
       return false
     }
     return item.intake_status === 'received' || !item.intake_scope_id
@@ -1043,8 +1048,9 @@
   const STATUS_LABELS = {
     received: 'reçu',
     unclear: 'à clarifier',
+    scoped: 'scope',
     qualified: 'qualifié',
-    scoped: 'scopé',
+    completed: 'complété',
     archived: 'archivé',
   }
 
