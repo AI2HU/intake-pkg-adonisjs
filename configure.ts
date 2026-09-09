@@ -10,17 +10,17 @@ export async function configure(command: Configure) {
 
   await codemods.makeUsingStub(stubsRoot, 'config/intake.stub', {})
 
-  command.logger.success('Configuration de @ai2h/adonisjs-intake terminée')
+  command.logger.success('Configured @ai2h/adonisjs-intake')
   command.logger.log('')
 
-  command.logger.info('1. Ajoutez ces variables dans votre fichier .env :')
+  command.logger.info('1. Add these variables to your .env file:')
   command.logger.log('')
   command.logger.log('INTAKE_BASE_URL=https://intake.ai2h.tech')
   command.logger.log('INTAKE_API_KEY=itk_...')
   command.logger.log('INTAKE_PROJECT_ID=')
   command.logger.log('')
 
-  command.logger.info('2. Déclarez-les dans start/env.ts :')
+  command.logger.info('2. Declare them in start/env.ts:')
   command.logger.log('')
   command.logger.log("INTAKE_BASE_URL: Env.schema.string.optional({ format: 'url', tld: false }),")
   command.logger.log('INTAKE_API_KEY: Env.schema.string(),')
@@ -28,16 +28,16 @@ export async function configure(command: Configure) {
   command.logger.log('')
 
   command.logger.info(
-    '3. Injectez le tiroir dans votre layout Edge (configure ne peut pas patcher les layouts — chaque app a le sien) :'
+    '3. Inject the drawer into your Edge layout (configure cannot patch layouts — each app has its own):'
   )
   command.logger.log('')
-  command.logger.log('<!-- ex. resources/views/components/layout.edge ou layouts/main.edge -->')
+  command.logger.log('<!-- e.g. resources/views/components/layout.edge or layouts/main.edge -->')
   command.logger.log('<body>')
   command.logger.log('  ...')
   command.logger.log('  @intakeDrawer()')
   command.logger.log('</body>')
   command.logger.log('')
   command.logger.info(
-    'Placez @intakeDrawer() une seule fois, juste avant </body>, sur chaque page qui doit afficher Intake.'
+    'Place @intakeDrawer() once, just before </body>, on every page that should show Intake.'
   )
 }
