@@ -445,6 +445,15 @@
   margin-top: 1.1rem;
 }
 
+.ai2h-intake-actions--row {
+  justify-content: stretch;
+  align-items: stretch;
+}
+
+.ai2h-intake-btn--grow {
+  flex: 1 1 auto !important;
+}
+
 .ai2h-intake-btn {
   border: 0 !important;
   border-radius: 0.55rem !important;
@@ -493,6 +502,26 @@
   border-color: #3a10784d !important;
   color: var(--ai2h-intake-accent) !important;
   background: #3a10780d !important;
+}
+
+.ai2h-intake-btn--danger {
+  background: #fff !important;
+  color: var(--ai2h-intake-danger) !important;
+  border: 1px solid #fecaca !important;
+  flex: 0 0 auto !important;
+}
+
+.ai2h-intake-btn--danger:hover,
+.ai2h-intake-btn--danger:focus-visible {
+  background: #fef2f2 !important;
+  border-color: var(--ai2h-intake-danger) !important;
+  color: var(--ai2h-intake-danger) !important;
+}
+
+.ai2h-intake-btn--danger:disabled,
+.ai2h-intake-btn--danger:disabled:hover {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .ai2h-intake-capture-overlay {

@@ -16,6 +16,7 @@ export function registerIntakeRoutes(
     router.get('/intakes', async (ctx) => controller.list(ctx))
     router.post('/intakes', async (ctx) => controller.create(ctx))
     router.patch('/intakes/:intakeId', async (ctx) => controller.update(ctx))
+    router.post('/intakes/:intakeId/archive', async (ctx) => controller.archive(ctx))
     router.get('/assets/:name', async (ctx) => controller.asset(ctx))
   })
 

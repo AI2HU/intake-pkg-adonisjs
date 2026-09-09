@@ -145,6 +145,16 @@ export class IntakeController {
     return response.ok(intake)
   }
 
+  async archive({ params, response }: HttpContext) {
+    const intakeId = String(params.intakeId || '').trim()
+    if (!intakeId) {
+      return response.unprocessableEntity({ error: 'intake_id est requis' })
+    }
+
+    const intake = await this.#client.archiveIntake(intakeId)
+    return response.ok(intake)
+  }
+
   async asset({ params, response }: HttpContext) {
     const name = String(params.name || '')
     if (!ALLOWED_ASSETS.has(name)) {

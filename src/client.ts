@@ -94,6 +94,11 @@ export class IntakeClient {
     })
   }
 
+  async archiveIntake(intakeId: string): Promise<IntakeRead> {
+    const path = `/v1/projects/${this.#config.projectId}/intakes/${intakeId}/archive`
+    return this.#request<IntakeRead>(path, { method: 'POST' })
+  }
+
   async #request<T>(path: string, init: RequestInit): Promise<T> {
     const headers = new Headers(init.headers)
     headers.set('X-Api-Key', this.#config.apiKey)

@@ -104,6 +104,9 @@
     clarifyingId: null,
     clarifyError: '',
     clarifyOk: '',
+    archivingId: null,
+    archiveError: '',
+    archiveOk: '',
   }
 
   function loadMemory() {
@@ -328,6 +331,13 @@
     return state.statusCounts.unclear || unclearIntakes().length
   }
 
+  function canArchive(item) {
+    if (!item || item.intake_status === 'archived' || item.intake_status === 'scoped') {
+      return false
+    }
+    return item.intake_status === 'received' || !item.intake_scope_id
+  }
+
   function appendClarifyBody(existing, complement) {
     const base = String(existing || '').trim()
     const extra = String(complement || '').trim()
@@ -408,6 +418,58 @@
       state.loadingList = false
       render()
     }
+  }
+
+  async function submitArchive(intake) {
+    if (state.archivingId || !canArchive(intake)) return
+    const title = String(intake.intake_title || 'cet intake').trim() || 'cet intake'
+    if (!window.confirm(`Archiver « ${title} » ? Il sera exclu du pipeline.`)) return
+
+    state.archivingId = intake.intake_id
+    state.archiveError = ''
+    state.archiveOk = ''
+    state.listError = ''
+    render()
+
+    try {
+      const response = await fetch(`${apiPrefix}/intakes/${intake.intake_id}/archive`, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          ...csrfHeaders(),
+        },
+      })
+      if (!response.ok) {
+        const text = await response.text()
+        throw new Error(text || `Échec de l’archivage (${response.status})`)
+      }
+      if (state.expandedListId === intake.intake_id) state.expandedListId = null
+      if (state.expandedClarifyId === intake.intake_id) state.expandedClarifyId = null
+      state.archiveOk = 'Intake archivé'
+      saveMemory()
+      await loadIntakes()
+    } catch (error) {
+      state.archiveError = error instanceof Error ? error.message : 'Échec de l’archivage'
+      render()
+    } finally {
+      state.archivingId = null
+      render()
+    }
+  }
+
+  function renderArchiveButton(intake) {
+    if (!canArchive(intake)) return null
+    const busy = state.archivingId === intake.intake_id
+    return el('button', {
+      type: 'button',
+      className: 'ai2h-intake-btn ai2h-intake-btn--danger',
+      text: busy ? 'Archivage…' : 'Archiver',
+      disabled: busy || state.archivingId ? 'true' : undefined,
+      onClick: (event) => {
+        event.preventDefault()
+        submitArchive(intake)
+      },
+    })
   }
 
   async function submitCreate(event) {
@@ -1004,6 +1066,12 @@
       state.clarifyOk
         ? el('p', { className: 'ai2h-intake-message ai2h-intake-message--ok', text: state.clarifyOk })
         : null,
+      state.archiveError && state.tab === 'clarify'
+        ? el('p', { className: 'ai2h-intake-message ai2h-intake-message--error', text: state.archiveError })
+        : null,
+      state.archiveOk && state.tab === 'clarify'
+        ? el('p', { className: 'ai2h-intake-message ai2h-intake-message--ok', text: state.archiveOk })
+        : null,
       state.loadingList
         ? el('p', { className: 'ai2h-intake-empty', text: 'Chargement…' })
         : items.length === 0
@@ -1014,6 +1082,7 @@
               items.map((item) => {
                 const expanded = state.expandedClarifyId === item.intake_id
                 const busy = state.clarifyingId === item.intake_id
+                const archiveBtn = renderArchiveButton(item)
                 return el('article', { className: `ai2h-intake-item${expanded ? ' is-expanded' : ''}` }, [
                   el('h3', { className: 'ai2h-intake-item__title', text: item.intake_title }),
                   el('div', { className: 'ai2h-intake-item__meta' }, [
@@ -1071,25 +1140,29 @@
                             },
                           }),
                         ]),
-                        el('div', { className: 'ai2h-intake-actions ai2h-intake-actions--publish' }, [
+                        el('div', { className: 'ai2h-intake-actions ai2h-intake-actions--row' }, [
+                          archiveBtn,
                           el('button', {
                             type: 'button',
-                            className: 'ai2h-intake-btn ai2h-intake-btn--primary ai2h-intake-btn--block',
+                            className: 'ai2h-intake-btn ai2h-intake-btn--primary ai2h-intake-btn--grow',
                             text: busy ? 'Envoi…' : 'Envoyer le complément',
                             disabled: busy ? 'true' : undefined,
                             onClick: () => submitClarify(item),
                           }),
                         ]),
                       ])
-                    : el('div', { className: 'ai2h-intake-actions' }, [
+                    : el('div', { className: 'ai2h-intake-actions ai2h-intake-actions--row' }, [
+                        archiveBtn,
                         el('button', {
                           type: 'button',
-                          className: 'ai2h-intake-btn ai2h-intake-btn--secondary ai2h-intake-btn--block',
+                          className: 'ai2h-intake-btn ai2h-intake-btn--secondary ai2h-intake-btn--grow',
                           text: 'Compléter',
                           onClick: () => {
                             state.expandedClarifyId = item.intake_id
                             state.clarifyError = ''
                             state.clarifyOk = ''
+                            state.archiveError = ''
+                            state.archiveOk = ''
                             saveMemory()
                             render()
                           },
@@ -1151,6 +1224,12 @@
       state.listError
         ? el('p', { className: 'ai2h-intake-message ai2h-intake-message--error', text: state.listError })
         : null,
+      state.archiveError
+        ? el('p', { className: 'ai2h-intake-message ai2h-intake-message--error', text: state.archiveError })
+        : null,
+      state.archiveOk
+        ? el('p', { className: 'ai2h-intake-message ai2h-intake-message--ok', text: state.archiveOk })
+        : null,
       state.loadingList
         ? el('p', { className: 'ai2h-intake-empty', text: 'Chargement…' })
         : items.length === 0
@@ -1161,6 +1240,7 @@
               items.map((item) => {
                 const expanded = state.expandedListId === item.intake_id
                 const files = Array.isArray(item.files) ? item.files : []
+                const archiveBtn = renderArchiveButton(item)
                 return el('article', { className: `ai2h-intake-item${expanded ? ' is-expanded' : ''}` }, [
                   el('h3', { className: 'ai2h-intake-item__title', text: item.intake_title }),
                   el('div', { className: 'ai2h-intake-item__meta' }, [
@@ -1209,10 +1289,11 @@
                       )
                     : null,
                   expanded
-                    ? el('div', { className: 'ai2h-intake-actions' }, [
+                    ? el('div', { className: 'ai2h-intake-actions ai2h-intake-actions--row' }, [
+                        archiveBtn,
                         el('button', {
                           type: 'button',
-                          className: 'ai2h-intake-btn ai2h-intake-btn--secondary ai2h-intake-btn--block',
+                          className: 'ai2h-intake-btn ai2h-intake-btn--secondary ai2h-intake-btn--grow',
                           text: 'Réduire',
                           onClick: () => {
                             state.expandedListId = null
@@ -1221,13 +1302,16 @@
                           },
                         }),
                       ])
-                    : el('div', { className: 'ai2h-intake-actions' }, [
+                    : el('div', { className: 'ai2h-intake-actions ai2h-intake-actions--row' }, [
+                        archiveBtn,
                         el('button', {
                           type: 'button',
-                          className: 'ai2h-intake-btn ai2h-intake-btn--secondary ai2h-intake-btn--block',
+                          className: 'ai2h-intake-btn ai2h-intake-btn--secondary ai2h-intake-btn--grow',
                           text: 'Voir détails',
                           onClick: () => {
                             state.expandedListId = item.intake_id
+                            state.archiveError = ''
+                            state.archiveOk = ''
                             saveMemory()
                             render()
                           },
