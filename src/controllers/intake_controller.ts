@@ -52,9 +52,10 @@ export class IntakeController {
   }
 
   async create({ request, response }: HttpContext) {
-    const title = String(request.input('title', '')).trim()
-    const category = String(request.input('category', '')).trim() as IntakeCategory
-    const body = String(request.input('body', '')).trim()
+    const titleRaw = request.input('title')
+    const title = typeof titleRaw === 'string' ? titleRaw.trim() : ''
+    const category = String(request.input('category') ?? '').trim() as IntakeCategory
+    const body = String(request.input('body') ?? '').trim()
     const clientContext = parseClientContext(request.input('client_context'))
     const labelsRaw = request.input('labels')
     let labels: string[] | undefined

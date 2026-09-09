@@ -98,6 +98,7 @@
     loadingList: false,
     submitting: false,
     expandedClarifyId: null,
+    expandedListId: null,
     clarifyDrafts: {},
     clarifyCategories: {},
     clarifyingId: null,
@@ -133,6 +134,9 @@
       if (typeof data.expandedClarifyId === 'string' || data.expandedClarifyId === null) {
         state.expandedClarifyId = data.expandedClarifyId
       }
+      if (typeof data.expandedListId === 'string' || data.expandedListId === null) {
+        state.expandedListId = data.expandedListId
+      }
     } catch {
       // ignore corrupt memory
     }
@@ -152,6 +156,7 @@
           clarifyDrafts: state.clarifyDrafts,
           clarifyCategories: state.clarifyCategories,
           expandedClarifyId: state.expandedClarifyId,
+          expandedListId: state.expandedListId,
         })
       )
     } catch {
@@ -1153,8 +1158,10 @@
           : el(
               'div',
               { className: 'ai2h-intake-list' },
-              items.map((item) =>
-                el('article', { className: 'ai2h-intake-item' }, [
+              items.map((item) => {
+                const expanded = state.expandedListId === item.intake_id
+                const files = Array.isArray(item.files) ? item.files : []
+                return el('article', { className: `ai2h-intake-item${expanded ? ' is-expanded' : ''}` }, [
                   el('h3', { className: 'ai2h-intake-item__title', text: item.intake_title }),
                   el('div', { className: 'ai2h-intake-item__meta' }, [
                     el('span', {
@@ -1169,8 +1176,65 @@
                     }),
                     el('span', { text: formatDate(item.intake_created_at) }),
                   ]),
+                  expanded
+                    ? item.intake_body
+                      ? el('p', { className: 'ai2h-intake-item__body', text: item.intake_body })
+                      : el('p', {
+                          className: 'ai2h-intake-item__body ai2h-intake-item__body--empty',
+                          text: 'Aucun détail',
+                        })
+                    : null,
+                  expanded && files.length > 0
+                    ? el(
+                        'div',
+                        { className: 'ai2h-intake-previews' },
+                        files.map((file) =>
+                          el(
+                            'a',
+                            {
+                              className: 'ai2h-intake-preview',
+                              href: file.intake_file_url,
+                              target: '_blank',
+                              rel: 'noreferrer',
+                              title: file.intake_file_original_filename || 'Capture',
+                            },
+                            [
+                              el('img', {
+                                src: file.intake_file_url,
+                                alt: file.intake_file_original_filename || 'Capture d’écran',
+                              }),
+                            ]
+                          )
+                        )
+                      )
+                    : null,
+                  expanded
+                    ? el('div', { className: 'ai2h-intake-actions' }, [
+                        el('button', {
+                          type: 'button',
+                          className: 'ai2h-intake-btn ai2h-intake-btn--secondary ai2h-intake-btn--block',
+                          text: 'Réduire',
+                          onClick: () => {
+                            state.expandedListId = null
+                            saveMemory()
+                            render()
+                          },
+                        }),
+                      ])
+                    : el('div', { className: 'ai2h-intake-actions' }, [
+                        el('button', {
+                          type: 'button',
+                          className: 'ai2h-intake-btn ai2h-intake-btn--secondary ai2h-intake-btn--block',
+                          text: 'Voir détails',
+                          onClick: () => {
+                            state.expandedListId = item.intake_id
+                            saveMemory()
+                            render()
+                          },
+                        }),
+                      ]),
                 ])
-              )
+              })
             ),
     ])
   }

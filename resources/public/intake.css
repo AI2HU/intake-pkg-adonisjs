@@ -603,9 +603,32 @@
   overflow: auto;
 }
 
+.ai2h-intake-item__body--empty {
+  color: var(--ai2h-intake-muted);
+  font-style: italic;
+}
+
 .ai2h-intake-item.is-expanded {
   background: #fff;
   border-color: #3a10784d;
+}
+
+.ai2h-intake-item.is-expanded .ai2h-intake-item__body {
+  max-height: none;
+}
+
+.ai2h-intake-item .ai2h-intake-previews {
+  margin-top: 0.65rem;
+}
+
+.ai2h-intake-item .ai2h-intake-preview {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+}
+
+.ai2h-intake-item .ai2h-intake-actions {
+  margin-top: 0.65rem;
 }
 
 .ai2h-intake-clarify {
