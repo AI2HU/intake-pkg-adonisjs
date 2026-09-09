@@ -1048,10 +1048,16 @@
   const STATUS_LABELS = {
     received: 'reçu',
     unclear: 'à clarifier',
-    scoped: 'scope',
+    scoped: 'scopé',
     qualified: 'qualifié',
     completed: 'complété',
     archived: 'archivé',
+  }
+
+  const SCOPE_STATUS_LABELS = {
+    open: 'en attente',
+    processing: 'en cours',
+    closed: 'fermé',
   }
 
   const SCOPE_PIPELINE_LABELS = {
@@ -1089,22 +1095,28 @@
       )
     }
     const scope = item.scope
-    if (
-      item.intake_status === 'scoped' &&
-      scope &&
-      scope.scope_status === 'processing' &&
-      scope.scope_pipeline_status
-    ) {
-      return (
-        SCOPE_PIPELINE_LABELS[scope.scope_pipeline_status] || scope.scope_pipeline_status
-      )
-    }
-    return null
+    if (!scope || !scope.scope_pipeline_status) return null
+    if (item.intake_status !== 'scoped' && item.intake_status !== 'completed') return null
+    return (
+      SCOPE_PIPELINE_LABELS[scope.scope_pipeline_status] || scope.scope_pipeline_status
+    )
   }
 
   function statusDisplay(item) {
+    if (item.intake_status === 'completed') {
+      return STATUS_LABELS.completed
+    }
+
     const step = pipelineStepLabel(item)
     if (step) return `en cours · ${step}`
+
+    const scope = item.scope
+    if (scope && (item.intake_status === 'scoped' || item.intake_scope_id)) {
+      const scopeLabel =
+        SCOPE_STATUS_LABELS[scope.scope_status] || scope.scope_status || null
+      if (scopeLabel) return `scopé · ${scopeLabel}`
+    }
+
     return STATUS_LABELS[item.intake_status] || item.intake_status
   }
 

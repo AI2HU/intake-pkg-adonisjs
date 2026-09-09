@@ -54,7 +54,8 @@ export type IntakeRead = {
   intake_updated_at: string
   files: IntakeFileRead[]
   client_context?: IntakeClientContext | null
-  scope?: IntakeScopeSummary | null
+  /** Nested when `intake_scope_id` is set (from list/get intakes). */
+  scope: IntakeScopeSummary | null
 }
 
 export type IntakeListResponse = {
