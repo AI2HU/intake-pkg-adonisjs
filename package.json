@@ -1,7 +1,7 @@
 {
   "name": "@ai2h/adonisjs-intake",
   "description": "AdonisJS client intake drawer for the Intake API",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "engines": {
     "node": ">=24.0.0"
   },
