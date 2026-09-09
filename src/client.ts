@@ -1,0 +1,127 @@
+import { RuntimeException } from '@adonisjs/core/exceptions'
+import type {
+  CreateIntakeInput,
+  IntakeConfig,
+  IntakeListResponse,
+  IntakeRead,
+  ListIntakesInput,
+  UpdateIntakeInput,
+} from './types.ts'
+
+export class IntakeClient {
+  #config: IntakeConfig
+
+  constructor(config: IntakeConfig) {
+    this.#config = config
+  }
+
+  get config() {
+    return this.#config
+  }
+
+  async listIntakes(input: ListIntakesInput = {}): Promise<IntakeListResponse> {
+    const params = new URLSearchParams()
+    if (input.status) params.set('intake_status', input.status)
+    if (input.source) params.set('intake_source', input.source)
+    if (input.limit !== undefined) params.set('limit', String(input.limit))
+    if (input.offset !== undefined) params.set('offset', String(input.offset))
+
+    const query = params.toString()
+    const path = `/v1/projects/${this.#config.projectId}/intakes${query ? `?${query}` : ''}`
+    return this.#request<IntakeListResponse>(path, { method: 'GET' })
+  }
+
+  async createIntake(input: CreateIntakeInput): Promise<IntakeRead> {
+    const path = `/v1/projects/${this.#config.projectId}/intakes`
+    const hasFiles = Boolean(input.files?.length)
+    const title = input.title ?? ''
+    const body = input.body
+    const clientContextJson = input.clientContext
+      ? JSON.stringify(input.clientContext)
+      : undefined
+
+    if (hasFiles) {
+      const form = new FormData()
+      form.set('title', title)
+      form.set('category', input.category)
+      form.set('body', body)
+      if (input.labels) form.set('labels', JSON.stringify(input.labels))
+      if (input.linkedIntakeId) form.set('linked_intake_id', input.linkedIntakeId)
+      if (input.imageUrls?.length) form.set('image_urls', JSON.stringify(input.imageUrls))
+      if (clientContextJson) form.set('client_context', clientContextJson)
+
+      for (const file of input.files ?? []) {
+        const bytes = Uint8Array.from(file.data)
+        form.append(
+          'files',
+          new Blob([bytes], { type: file.contentType || 'application/octet-stream' }),
+          file.filename
+        )
+      }
+
+      return this.#request<IntakeRead>(path, { method: 'POST', body: form })
+    }
+
+    return this.#request<IntakeRead>(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title,
+        category: input.category,
+        body,
+        labels: input.labels ?? [],
+        linked_intake_id: input.linkedIntakeId ?? null,
+        image_urls: input.imageUrls ?? [],
+        client_context: input.clientContext ?? null,
+      }),
+    })
+  }
+
+  async updateIntake(intakeId: string, input: UpdateIntakeInput): Promise<IntakeRead> {
+    const path = `/v1/projects/${this.#config.projectId}/intakes/${intakeId}`
+    const body: Record<string, unknown> = {}
+    if (input.title !== undefined) body.title = input.title
+    if (input.body !== undefined) body.body = input.body
+    if (input.category !== undefined) body.category = input.category
+    if (input.labels !== undefined) body.labels = input.labels
+    if (input.linkedIntakeId !== undefined) body.linked_intake_id = input.linkedIntakeId
+    if (input.imageUrls !== undefined) body.image_urls = input.imageUrls
+
+    return this.#request<IntakeRead>(path, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  }
+
+  async #request<T>(path: string, init: RequestInit): Promise<T> {
+    const headers = new Headers(init.headers)
+    headers.set('X-Api-Key', this.#config.apiKey)
+    headers.set('Accept', 'application/json')
+
+    const response = await fetch(`${this.#config.baseUrl}${path}`, {
+      ...init,
+      headers,
+    })
+
+    const text = await response.text()
+    let payload: unknown = null
+    if (text) {
+      try {
+        payload = JSON.parse(text)
+      } catch {
+        payload = text
+      }
+    }
+
+    if (!response.ok) {
+      const detail =
+        typeof payload === 'object' && payload && 'detail' in payload
+          ? JSON.stringify((payload as { detail: unknown }).detail)
+          : text || response.statusText
+      throw new RuntimeException(`Intake API ${response.status}: ${detail}`)
+    }
+
+    return payload as T
+  }
+}

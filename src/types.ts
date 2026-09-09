@@ -1,0 +1,94 @@
+export type IntakeCategory = 'feature' | 'bug'
+
+export type IntakeStatus =
+  | 'received'
+  | 'unclear'
+  | 'qualified'
+  | 'scoped'
+  | 'archived'
+
+export type ConsoleLogLevel = 'log' | 'info' | 'warn' | 'error' | 'debug'
+
+export type ConsoleLogEntry = {
+  level: ConsoleLogLevel
+  message: string
+  timestamp?: string
+}
+
+export type IntakeClientContext = {
+  user_agent?: string | null
+  page_url?: string | null
+  console_logs?: ConsoleLogEntry[]
+}
+
+export type IntakeFileRead = {
+  intake_file_id: string
+  intake_file_url: string
+  intake_file_original_filename: string | null
+  intake_file_content_type: string | null
+}
+
+export type IntakeRead = {
+  intake_id: string
+  intake_project_id: string
+  intake_source: string
+  intake_title: string
+  intake_body: string
+  intake_labels: string[]
+  intake_category: IntakeCategory | null
+  intake_status: IntakeStatus
+  intake_scope_id: string | null
+  intake_linked_intake_id: string | null
+  intake_bug_pipeline_status: string | null
+  intake_pr_url: string | null
+  intake_agent_retry_count: number
+  intake_created_at: string
+  intake_updated_at: string
+  files: IntakeFileRead[]
+  client_context?: IntakeClientContext | null
+}
+
+export type IntakeListResponse = {
+  items: IntakeRead[]
+  total: number
+  limit: number
+  offset: number
+}
+
+export type IntakeConfig = {
+  baseUrl: string
+  apiKey: string
+  projectId: string
+  routePrefix: string
+}
+
+export type CreateIntakeInput = {
+  title?: string
+  category: IntakeCategory
+  body: string
+  labels?: string[]
+  linkedIntakeId?: string
+  imageUrls?: string[]
+  clientContext?: IntakeClientContext
+  files?: Array<{
+    data: Buffer | Uint8Array
+    filename: string
+    contentType?: string
+  }>
+}
+
+export type UpdateIntakeInput = {
+  title?: string
+  body?: string
+  category?: IntakeCategory
+  labels?: string[]
+  linkedIntakeId?: string | null
+  imageUrls?: string[]
+}
+
+export type ListIntakesInput = {
+  status?: IntakeStatus
+  source?: 'api' | 'github'
+  limit?: number
+  offset?: number
+}

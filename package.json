@@ -1,0 +1,76 @@
+{
+  "name": "@ai2h/intake",
+  "description": "AdonisJS client intake drawer for the Intake API",
+  "version": "0.1.0",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "type": "module",
+  "files": [
+    "build"
+  ],
+  "main": "build/index.js",
+  "exports": {
+    ".": "./build/index.js",
+    "./types": "./build/src/types.js",
+    "./intake_provider": "./build/providers/intake_provider.js",
+    "./services/client": "./build/src/client.js"
+  },
+  "scripts": {
+    "copy:templates": "copyfiles -u 0 \"stubs/**/*\" build && copyfiles -u 0 \"resources/**/*\" build",
+    "typecheck": "tsc --noEmit",
+    "compile": "tsdown && tsc --emitDeclarationOnly --declaration",
+    "postcompile": "npm run copy:templates",
+    "build": "npm run compile"
+  },
+  "keywords": [
+    "adonisjs",
+    "intake",
+    "ai2h"
+  ],
+  "author": "ai2h",
+  "license": "MIT",
+  "devDependencies": {
+    "@adonisjs/core": "^7.0.1",
+    "@adonisjs/tsconfig": "^2.0.0",
+    "@types/node": "^22.15.0",
+    "copyfiles": "^2.4.1",
+    "edge.js": "^6.2.1",
+    "tsdown": "^0.12.0",
+    "typescript": "^5.9.3"
+  },
+  "peerDependencies": {
+    "@adonisjs/core": "^7.0.0",
+    "edge.js": "^6.0.0"
+  },
+  "peerDependenciesMeta": {
+    "edge.js": {
+      "optional": true
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "tsdown": {
+    "entry": [
+      "./index.ts",
+      "./configure.ts",
+      "./stubs/main.ts",
+      "./providers/intake_provider.ts",
+      "./src/types.ts",
+      "./src/client.ts",
+      "./src/define_config.ts",
+      "./src/routes.ts",
+      "./src/edge_tag.ts",
+      "./src/controllers/intake_controller.ts"
+    ],
+    "outDir": "./build",
+    "clean": true,
+    "format": "esm",
+    "fixedExtension": false,
+    "dts": false,
+    "treeshake": false,
+    "sourcemaps": false,
+    "target": "esnext"
+  }
+}

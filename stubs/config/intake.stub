@@ -1,0 +1,16 @@
+{{{
+  exports({
+    to: app.configPath('intake.ts')
+  })
+}}}
+import env from '#start/env'
+import { defineConfig } from '@ai2h/intake'
+
+const intakeConfig = defineConfig({
+  baseUrl: env.get('INTAKE_BASE_URL', 'https://intake.ai2h.tech'),
+  apiKey: env.get('INTAKE_API_KEY'),
+  projectId: env.get('INTAKE_PROJECT_ID'),
+  routePrefix: '/__intake',
+})
+
+export default intakeConfig
