@@ -29,6 +29,13 @@ export type IntakeFileRead = {
   intake_file_content_type: string | null
 }
 
+export type IntakeScopeSummary = {
+  scope_id: string
+  scope_status: 'open' | 'processing' | 'closed' | string
+  scope_pipeline_status: string | null
+  scope_pr_url: string | null
+}
+
 export type IntakeRead = {
   intake_id: string
   intake_project_id: string
@@ -47,6 +54,7 @@ export type IntakeRead = {
   intake_updated_at: string
   files: IntakeFileRead[]
   client_context?: IntakeClientContext | null
+  scope?: IntakeScopeSummary | null
 }
 
 export type IntakeListResponse = {

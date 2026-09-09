@@ -8,5 +8,6 @@ export type {
   IntakeFileRead,
   IntakeListResponse,
   IntakeRead,
+  IntakeScopeSummary,
   IntakeStatus,
 } from './src/types.ts'

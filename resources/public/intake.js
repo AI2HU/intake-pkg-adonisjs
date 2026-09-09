@@ -1054,9 +1054,58 @@
     archived: 'archivé',
   }
 
+  const SCOPE_PIPELINE_LABELS = {
+    specifying: 'spécification',
+    specified: 'spécifié',
+    planning: 'planification',
+    planned: 'planifié',
+    opening_pr: 'ouverture PR',
+    guardrailing: 'garde-fou',
+    guardrailed: 'garde-fou',
+    tasking: 'tâches',
+    tasked: 'tâches',
+    implementing: 'implémentation',
+    implemented: 'implémenté',
+  }
+
+  const BUG_PIPELINE_LABELS = {
+    assessing: 'diagnostic',
+    assessed: 'diagnostiqué',
+    fixing: 'correction',
+    fixed: 'corrigé',
+    testing: 'tests',
+    tested: 'testé',
+  }
+
   const CATEGORY_LABELS = {
     feature: 'fonctionnalité',
     bug: 'bug',
+  }
+
+  function pipelineStepLabel(item) {
+    if (item.intake_category === 'bug' && item.intake_bug_pipeline_status) {
+      return (
+        BUG_PIPELINE_LABELS[item.intake_bug_pipeline_status] || item.intake_bug_pipeline_status
+      )
+    }
+    const scope = item.scope
+    if (
+      item.intake_status === 'scoped' &&
+      scope &&
+      scope.scope_status === 'processing' &&
+      scope.scope_pipeline_status
+    ) {
+      return (
+        SCOPE_PIPELINE_LABELS[scope.scope_pipeline_status] || scope.scope_pipeline_status
+      )
+    }
+    return null
+  }
+
+  function statusDisplay(item) {
+    const step = pipelineStepLabel(item)
+    if (step) return `en cours · ${step}`
+    return STATUS_LABELS[item.intake_status] || item.intake_status
   }
 
   function renderClarifyPanel() {
@@ -1094,7 +1143,7 @@
                   el('div', { className: 'ai2h-intake-item__meta' }, [
                     el('span', {
                       className: 'ai2h-intake-status',
-                      text: STATUS_LABELS[item.intake_status] || item.intake_status,
+                      text: statusDisplay(item),
                     }),
                     el('span', {
                       text:
@@ -1252,7 +1301,7 @@
                   el('div', { className: 'ai2h-intake-item__meta' }, [
                     el('span', {
                       className: 'ai2h-intake-status',
-                      text: STATUS_LABELS[item.intake_status] || item.intake_status,
+                      text: statusDisplay(item),
                     }),
                     el('span', {
                       text:
