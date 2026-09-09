@@ -1,5 +1,5 @@
 {
-  "name": "@ai2h/intake",
+  "name": "@ai2h/adonisjs-intake",
   "description": "AdonisJS client intake drawer for the Intake API",
   "version": "0.1.0",
   "engines": {

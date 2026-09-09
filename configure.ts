@@ -5,12 +5,12 @@ export async function configure(command: Configure) {
   const codemods = await command.createCodemods()
 
   await codemods.updateRcFile((rcFile: { addProvider: (path: string) => void }) => {
-    rcFile.addProvider('@ai2h/intake/intake_provider')
+    rcFile.addProvider('@ai2h/adonisjs-intake/intake_provider')
   })
 
   await codemods.makeUsingStub(stubsRoot, 'config/intake.stub', {})
 
-  command.logger.success('Configuration de @ai2h/intake terminée')
+  command.logger.success('Configuration de @ai2h/adonisjs-intake terminée')
   command.logger.log('')
 
   command.logger.info('1. Ajoutez ces variables dans votre fichier .env :')

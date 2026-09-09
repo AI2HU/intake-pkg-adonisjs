@@ -4,7 +4,7 @@
   })
 }}}
 import env from '#start/env'
-import { defineConfig } from '@ai2h/intake'
+import { defineConfig } from '@ai2h/adonisjs-intake'
 
 const intakeConfig = defineConfig({
   baseUrl: env.get('INTAKE_BASE_URL', 'https://intake.ai2h.tech'),
