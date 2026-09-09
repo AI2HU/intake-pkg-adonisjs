@@ -76,6 +76,13 @@
   const apiPrefix = (config.apiPrefix || '/__intake').replace(/\/$/, '')
   const MEMORY_KEY = `ai2h-intake:memory:${apiPrefix}`
 
+  function csrfHeaders() {
+    const fromConfig = typeof config.csrfToken === 'string' ? config.csrfToken : ''
+    const fromMeta = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''
+    const token = fromConfig || fromMeta
+    return token ? { 'X-CSRF-Token': token } : {}
+  }
+
   const state = {
     open: false,
     tab: 'create',
@@ -350,6 +357,7 @@
         headers: {
           Accept: 'application/json',
           'Content-Type': 'application/json',
+          ...csrfHeaders(),
         },
         body: JSON.stringify(payload),
       })
@@ -436,6 +444,9 @@
     try {
       const response = await fetch(`${apiPrefix}/intakes`, {
         method: 'POST',
+        headers: {
+          ...csrfHeaders(),
+        },
         body: payload,
       })
       if (!response.ok) {

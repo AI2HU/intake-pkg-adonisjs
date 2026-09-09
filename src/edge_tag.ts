@@ -12,13 +12,16 @@ export function createIntakeDrawerTag(getLocals: () => DrawerLocals): TagContrac
     compile(_parser, buffer, token) {
       const { apiPrefix } = getLocals()
       const safePrefix = JSON.stringify(apiPrefix)
+      const filename = token.filename
+      const line = token.loc.start.line
+
       buffer.outputRaw(
-        `<link rel="stylesheet" href="${apiPrefix}/assets/intake.css?v=15">` +
+        `<link rel="stylesheet" href="${apiPrefix}/assets/intake.css?v=16">` +
           `<div id="ai2h-intake-root" data-api-prefix="${apiPrefix.replace(/"/g, '&quot;')}" hidden></div>` +
-          `<script>window.__AI2H_INTAKE__={apiPrefix:${safePrefix}}</script>` +
-          `<script src="${apiPrefix}/assets/intake.js?v=15" defer></script>`
+          `<script>window.__AI2H_INTAKE__={apiPrefix:${safePrefix},csrfToken:`
       )
-      void token
+      buffer.outputExpression(`JSON.stringify(state.csrfToken || '')`, filename, line, false)
+      buffer.outputRaw(`}</script><script src="${apiPrefix}/assets/intake.js?v=16" defer></script>`)
     },
   }
 }

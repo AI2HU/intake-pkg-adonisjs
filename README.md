@@ -86,6 +86,8 @@ The provider registers routes under `routePrefix`:
 - `PATCH /__intake/intakes/:intakeId`
 - `GET /__intake/assets/intake.{js,css}`
 
+Mutating drawer requests send `X-CSRF-Token` using the Shield `csrfToken` shared with Edge (or a `<meta name="csrf-token">` if present).
+
 ## Use the client in your app
 
 ```ts
