@@ -23,8 +23,8 @@ export async function configure(command: Configure) {
   command.logger.info('2. Declare them in start/env.ts:')
   command.logger.log('')
   command.logger.log("INTAKE_BASE_URL: Env.schema.string.optional({ format: 'url', tld: false }),")
-  command.logger.log('INTAKE_API_KEY: Env.schema.string(),')
-  command.logger.log('INTAKE_PROJECT_ID: Env.schema.string(),')
+  command.logger.log('INTAKE_API_KEY: Env.schema.string.optional(),')
+  command.logger.log('INTAKE_PROJECT_ID: Env.schema.string.optional(),')
   command.logger.log('')
 
   command.logger.info(

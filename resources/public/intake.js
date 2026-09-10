@@ -332,12 +332,13 @@
   }
 
   function canArchive(item) {
-    if (
-      !item ||
-      item.intake_status === 'archived' ||
-      item.intake_status === 'scoped' ||
-      item.intake_status === 'completed'
-    ) {
+    if (!item || item.intake_status === 'archived') {
+      return false
+    }
+    if (item.intake_status === 'completed') {
+      return true
+    }
+    if (item.intake_status === 'scoped') {
       return false
     }
     return item.intake_status === 'received' || !item.intake_scope_id

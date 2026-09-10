@@ -36,11 +36,11 @@ Declare them in `start/env.ts`:
 
 ```ts
 INTAKE_BASE_URL: Env.schema.string.optional({ format: 'url', tld: false }),
-INTAKE_API_KEY: Env.schema.string(),
-INTAKE_PROJECT_ID: Env.schema.string(),
+INTAKE_API_KEY: Env.schema.string.optional(),
+INTAKE_PROJECT_ID: Env.schema.string.optional(),
 ```
 
-`INTAKE_BASE_URL` defaults to `https://intake.ai2h.tech` when omitted.
+All three are optional. Missing values only log a warning; the app still boots. `INTAKE_BASE_URL` defaults to `https://intake.ai2h.tech`.
 
 ## Drawer in your layout
 
@@ -65,8 +65,8 @@ import { defineConfig } from '@ai2h/adonisjs-intake'
 
 const intakeConfig = defineConfig({
   baseUrl: env.get('INTAKE_BASE_URL', 'https://intake.ai2h.tech'),
-  apiKey: env.get('INTAKE_API_KEY'),
-  projectId: env.get('INTAKE_PROJECT_ID'),
+  apiKey: env.get('INTAKE_API_KEY', ''),
+  projectId: env.get('INTAKE_PROJECT_ID', ''),
   routePrefix: '/__intake',
 })
 
