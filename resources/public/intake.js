@@ -552,7 +552,7 @@
     if (state.closing) return
     state.open = true
     if (tab) state.tab = tab
-    if (state.tab === 'list' || state.tab === 'clarify') loadIntakes()
+    loadIntakes()
     render({ animateOpen: true })
   }
 
