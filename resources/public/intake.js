@@ -1,5 +1,7 @@
 ;(() => {
   const STATUSES = ['received', 'unclear', 'scoped', 'qualified', 'completed', 'archived']
+  const CATEGORIES = ['feature', 'bug', 'ui']
+  const KINDS = [...CATEGORIES, 'unknown']
   const CONSOLE_BUFFER_MAX = 100
   const CONSOLE_LEVELS = ['log', 'info', 'warn', 'error', 'debug']
 
@@ -104,6 +106,9 @@
     clarifyingId: null,
     clarifyError: '',
     clarifyOk: '',
+    verifyingId: null,
+    verifyError: '',
+    verifyOk: '',
     archivingId: null,
     archiveError: '',
     archiveOk: '',
@@ -116,13 +121,18 @@
       const data = JSON.parse(raw)
       if (!data || typeof data !== 'object') return
 
-      if (data.tab === 'create' || data.tab === 'clarify' || data.tab === 'list') {
+      if (
+        data.tab === 'create' ||
+        data.tab === 'clarify' ||
+        data.tab === 'verify' ||
+        data.tab === 'list'
+      ) {
         state.tab = data.tab
       }
       if (data.createStep === 1 || data.createStep === 2) {
         state.createStep = data.createStep
       }
-      if (data.kind === 'feature' || data.kind === 'bug' || data.kind === 'unknown') {
+      if (KINDS.includes(data.kind)) {
         state.kind = data.kind
       }
       if (typeof data.bodyDraft === 'string') state.bodyDraft = data.bodyDraft
@@ -265,7 +275,7 @@
   }
 
   function resolveCategory() {
-    if (state.kind === 'bug') return 'bug'
+    if (CATEGORIES.includes(state.kind)) return state.kind
     return 'feature'
   }
 
@@ -331,6 +341,16 @@
     return state.statusCounts.unclear || unclearIntakes().length
   }
 
+  function toVerifyIntakes() {
+    return state.intakes.filter(
+      (item) => item.intake_status === 'completed' && !item.intake_verified_at
+    )
+  }
+
+  function toVerifyCount() {
+    return toVerifyIntakes().length
+  }
+
   function canArchive(item) {
     if (!item || item.intake_status === 'archived') {
       return false
@@ -356,7 +376,7 @@
     if (state.clarifyingId) return
     const draft = String(state.clarifyDrafts[intake.intake_id] || '').trim()
     const category = state.clarifyCategories[intake.intake_id] || ''
-    if (!draft && category !== 'feature' && category !== 'bug') {
+    if (!draft && !CATEGORIES.includes(category)) {
       state.clarifyError = 'Ajoutez des détails ou précisez la catégorie'
       state.expandedClarifyId = intake.intake_id
       render()
@@ -365,7 +385,7 @@
 
     const payload = {}
     if (draft) payload.body = appendClarifyBody(intake.intake_body, draft)
-    if (category === 'feature' || category === 'bug') payload.category = category
+    if (CATEGORIES.includes(category)) payload.category = category
 
     state.clarifyingId = intake.intake_id
     state.clarifyError = ''
@@ -422,6 +442,40 @@
       state.statusCounts = {}
     } finally {
       state.loadingList = false
+      render()
+    }
+  }
+
+  async function submitVerify(intake) {
+    if (state.verifyingId) return
+    if (intake.intake_status !== 'completed' || intake.intake_verified_at) return
+
+    state.verifyingId = intake.intake_id
+    state.verifyError = ''
+    state.verifyOk = ''
+    render()
+
+    try {
+      const response = await fetch(`${apiPrefix}/intakes/${intake.intake_id}`, {
+        method: 'PATCH',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          ...csrfHeaders(),
+        },
+        body: JSON.stringify({ verified_at: new Date().toISOString() }),
+      })
+      if (!response.ok) {
+        const text = await response.text()
+        throw new Error(text || `Échec de la vérification (${response.status})`)
+      }
+      state.verifyOk = 'Intake marqué comme vérifié'
+      await loadIntakes()
+    } catch (error) {
+      state.verifyError = error instanceof Error ? error.message : 'Échec de la vérification'
+      render()
+    } finally {
+      state.verifyingId = null
       render()
     }
   }
@@ -936,6 +990,11 @@
         hint: 'Quelque chose ne fonctionne pas comme prévu',
       },
       {
+        kind: 'ui',
+        title: 'Interface',
+        hint: 'Un ajustement de design, d’ergonomie ou de texte',
+      },
+      {
         kind: 'unknown',
         title: 'Je ne sais pas',
         hint: 'Pas sûr · on tranchera plus tard',
@@ -976,9 +1035,11 @@
     const kindLabel =
       state.kind === 'bug'
         ? 'Bug'
-        : state.kind === 'unknown'
-          ? 'Je ne sais pas'
-          : 'Fonctionnalité'
+        : state.kind === 'ui'
+          ? 'Interface'
+          : state.kind === 'unknown'
+            ? 'Je ne sais pas'
+            : 'Fonctionnalité'
 
     return el('div', { className: 'ai2h-intake-step' }, [
       el('div', { className: 'ai2h-intake-step__bar' }, [
@@ -1084,15 +1145,26 @@
     tested: 'testé',
   }
 
+  const UI_PIPELINE_LABELS = {
+    implementing: 'implémentation',
+    implemented: 'implémenté',
+  }
+
   const CATEGORY_LABELS = {
     feature: 'fonctionnalité',
     bug: 'bug',
+    ui: 'interface',
   }
 
   function pipelineStepLabel(item) {
     if (item.intake_category === 'bug' && item.intake_bug_pipeline_status) {
       return (
         BUG_PIPELINE_LABELS[item.intake_bug_pipeline_status] || item.intake_bug_pipeline_status
+      )
+    }
+    if (item.intake_category === 'ui' && item.intake_bug_pipeline_status) {
+      return (
+        UI_PIPELINE_LABELS[item.intake_bug_pipeline_status] || item.intake_bug_pipeline_status
       )
     }
     const scope = item.scope
@@ -1190,6 +1262,7 @@
                               el('option', { value: '', text: 'Ne pas modifier' }),
                               el('option', { value: 'feature', text: 'Fonctionnalité' }),
                               el('option', { value: 'bug', text: 'Bug' }),
+                              el('option', { value: 'ui', text: 'Interface' }),
                             ]
                           ),
                         ]),
@@ -1236,6 +1309,126 @@
                           },
                         }),
                       ]),
+                ])
+              })
+            ),
+    ])
+  }
+
+  function renderVerifyPanel() {
+    const items = toVerifyIntakes()
+    return el('div', { className: `ai2h-intake-panel${state.tab === 'verify' ? ' is-active' : ''}` }, [
+      el('p', {
+        className: 'ai2h-intake-step__lead',
+        text: 'Intakes complétés en attente de votre validation.',
+      }),
+      state.verifyError
+        ? el('p', { className: 'ai2h-intake-message ai2h-intake-message--error', text: state.verifyError })
+        : null,
+      state.verifyOk
+        ? el('p', { className: 'ai2h-intake-message ai2h-intake-message--ok', text: state.verifyOk })
+        : null,
+      state.archiveError && state.tab === 'verify'
+        ? el('p', { className: 'ai2h-intake-message ai2h-intake-message--error', text: state.archiveError })
+        : null,
+      state.archiveOk && state.tab === 'verify'
+        ? el('p', { className: 'ai2h-intake-message ai2h-intake-message--ok', text: state.archiveOk })
+        : null,
+      state.loadingList
+        ? el('p', { className: 'ai2h-intake-empty', text: 'Chargement…' })
+        : items.length === 0
+          ? el('p', { className: 'ai2h-intake-empty', text: 'Rien à vérifier pour le moment' })
+          : el(
+              'div',
+              { className: 'ai2h-intake-list' },
+              items.map((item) => {
+                const expanded = state.expandedListId === item.intake_id
+                const busy = state.verifyingId === item.intake_id
+                const files = Array.isArray(item.files) ? item.files : []
+                const archiveBtn = renderArchiveButton(item)
+                const verifyBtn = el('button', {
+                  type: 'button',
+                  className: 'ai2h-intake-btn ai2h-intake-btn--primary ai2h-intake-btn--grow',
+                  text: busy ? 'Vérification…' : 'Vérifié',
+                  disabled: busy || state.verifyingId ? 'true' : undefined,
+                  onClick: (event) => {
+                    event.preventDefault()
+                    submitVerify(item)
+                  },
+                })
+                return el('article', { className: `ai2h-intake-item${expanded ? ' is-expanded' : ''}` }, [
+                  el('h3', { className: 'ai2h-intake-item__title', text: item.intake_title }),
+                  el('div', { className: 'ai2h-intake-item__meta' }, [
+                    el('span', {
+                      className: 'ai2h-intake-status',
+                      text: statusDisplay(item),
+                    }),
+                    el('span', {
+                      text:
+                        CATEGORY_LABELS[item.intake_category] ||
+                        item.intake_category ||
+                        'sans catégorie',
+                    }),
+                    el('span', { text: formatDate(item.intake_created_at) }),
+                  ]),
+                  item.intake_body
+                    ? el('p', { className: 'ai2h-intake-item__body', text: item.intake_body })
+                    : null,
+                  expanded && files.length > 0
+                    ? el(
+                        'div',
+                        { className: 'ai2h-intake-previews' },
+                        files.map((file) =>
+                          el(
+                            'a',
+                            {
+                              className: 'ai2h-intake-preview',
+                              href: file.intake_file_url,
+                              target: '_blank',
+                              rel: 'noreferrer',
+                              title: file.intake_file_original_filename || 'Capture',
+                            },
+                            [
+                              el('img', {
+                                src: file.intake_file_url,
+                                alt: file.intake_file_original_filename || 'Capture d’écran',
+                              }),
+                            ]
+                          )
+                        )
+                      )
+                    : null,
+                  el('div', { className: 'ai2h-intake-actions ai2h-intake-actions--row' }, [
+                    archiveBtn,
+                    expanded
+                      ? el('button', {
+                          type: 'button',
+                          className: 'ai2h-intake-btn ai2h-intake-btn--secondary',
+                          text: 'Réduire',
+                          onClick: () => {
+                            state.expandedListId = null
+                            saveMemory()
+                            render()
+                          },
+                        })
+                      : files.length > 0
+                        ? el('button', {
+                            type: 'button',
+                            className: 'ai2h-intake-btn ai2h-intake-btn--secondary',
+                            text: 'Voir captures',
+                            onClick: () => {
+                              state.expandedListId = item.intake_id
+                              state.verifyError = ''
+                              state.verifyOk = ''
+                              state.archiveError = ''
+                              state.archiveOk = ''
+                              saveMemory()
+                              render()
+                            },
+                          })
+                        : null,
+                    verifyBtn,
+                  ]),
                 ])
               })
             ),
@@ -1458,6 +1651,18 @@
           }),
           el('button', {
             type: 'button',
+            className: `ai2h-intake-tab${state.tab === 'verify' ? ' is-active' : ''}`,
+            text: `À vérifier (${toVerifyCount()})`,
+            onClick: () => {
+              state.tab = 'verify'
+              state.verifyError = ''
+              state.verifyOk = ''
+              saveMemory()
+              loadIntakes()
+            },
+          }),
+          el('button', {
+            type: 'button',
             className: `ai2h-intake-tab${state.tab === 'list' ? ' is-active' : ''}`,
             text: `Liste (${state.listTotal})`,
             onClick: () => {
@@ -1469,6 +1674,7 @@
         ]),
         renderCreatePanel(),
         renderClarifyPanel(),
+        renderVerifyPanel(),
         renderListPanel(),
       ]
     )

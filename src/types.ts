@@ -1,4 +1,4 @@
-export type IntakeCategory = 'feature' | 'bug'
+export type IntakeCategory = 'feature' | 'bug' | 'ui'
 
 export type IntakeStatus =
   | 'received'
@@ -50,6 +50,7 @@ export type IntakeRead = {
   intake_bug_pipeline_status: string | null
   intake_pr_url: string | null
   intake_agent_retry_count: number
+  intake_verified_at: string | null
   intake_created_at: string
   intake_updated_at: string
   files: IntakeFileRead[]
@@ -94,6 +95,7 @@ export type UpdateIntakeInput = {
   labels?: string[]
   linkedIntakeId?: string | null
   imageUrls?: string[]
+  verifiedAt?: string | null
 }
 
 export type ListIntakesInput = {

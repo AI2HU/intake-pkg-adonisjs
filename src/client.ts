@@ -86,6 +86,7 @@ export class IntakeClient {
     if (input.labels !== undefined) body.labels = input.labels
     if (input.linkedIntakeId !== undefined) body.linked_intake_id = input.linkedIntakeId
     if (input.imageUrls !== undefined) body.image_urls = input.imageUrls
+    if (input.verifiedAt !== undefined) body.verified_at = input.verifiedAt
 
     return this.#request<IntakeRead>(path, {
       method: 'PATCH',

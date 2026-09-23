@@ -11,6 +11,12 @@ const ASSET_TYPES: Record<string, string> = {
 
 const ALLOWED_ASSETS = new Set(['intake.css', 'intake.js'])
 
+const CATEGORIES: readonly IntakeCategory[] = ['feature', 'bug', 'ui']
+
+function isCategory(value: string): value is IntakeCategory {
+  return (CATEGORIES as readonly string[]).includes(value)
+}
+
 function parseClientContext(raw: unknown): IntakeClientContext | undefined {
   if (raw == null || raw === '') return undefined
   if (typeof raw === 'object' && !Array.isArray(raw)) {
@@ -54,7 +60,7 @@ export class IntakeController {
   async create({ request, response }: HttpContext) {
     const titleRaw = request.input('title')
     const title = typeof titleRaw === 'string' ? titleRaw.trim() : ''
-    const category = String(request.input('category') ?? '').trim() as IntakeCategory
+    const category = String(request.input('category') ?? '').trim()
     const body = String(request.input('body') ?? '').trim()
     const clientContext = parseClientContext(request.input('client_context'))
     const labelsRaw = request.input('labels')
@@ -70,9 +76,9 @@ export class IntakeController {
       }
     }
 
-    if (!body || (category !== 'feature' && category !== 'bug')) {
+    if (!body || !isCategory(category)) {
       return response.unprocessableEntity({
-        error: 'le corps et la catégorie (feature|bug) sont obligatoires',
+        error: 'le corps et la catégorie (feature|bug|ui) sont obligatoires',
       })
     }
 
@@ -112,11 +118,13 @@ export class IntakeController {
     const bodyRaw = request.input('body')
     const categoryRaw = String(request.input('category', '')).trim()
     const titleRaw = request.input('title')
+    const verifiedAtRaw = request.input('verified_at')
 
     const payload: {
       title?: string
       body?: string
       category?: IntakeCategory
+      verifiedAt?: string | null
     } = {}
 
     if (typeof bodyRaw === 'string') {
@@ -127,7 +135,7 @@ export class IntakeController {
       payload.body = body
     }
 
-    if (categoryRaw === 'feature' || categoryRaw === 'bug') {
+    if (isCategory(categoryRaw)) {
       payload.category = categoryRaw
     }
 
@@ -135,9 +143,24 @@ export class IntakeController {
       payload.title = titleRaw.trim()
     }
 
-    if (payload.body === undefined && payload.category === undefined && payload.title === undefined) {
+    if (verifiedAtRaw !== undefined) {
+      if (verifiedAtRaw === null || verifiedAtRaw === '') {
+        payload.verifiedAt = null
+      } else if (typeof verifiedAtRaw === 'string') {
+        payload.verifiedAt = verifiedAtRaw
+      } else {
+        return response.unprocessableEntity({ error: 'verified_at doit être une date ISO ou null' })
+      }
+    }
+
+    if (
+      payload.body === undefined &&
+      payload.category === undefined &&
+      payload.title === undefined &&
+      payload.verifiedAt === undefined
+    ) {
       return response.unprocessableEntity({
-        error: 'indiquez des détails et/ou une catégorie',
+        error: 'indiquez des détails, une catégorie et/ou verified_at',
       })
     }
 
