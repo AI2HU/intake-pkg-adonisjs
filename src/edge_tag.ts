@@ -1,5 +1,8 @@
 import type { TagContract } from 'edge.js/types'
 
+/** Keep in sync with package.json version — busts browser/CDN cache of drawer assets. */
+const ASSET_VERSION = '0.1.13'
+
 type DrawerLocals = {
   apiPrefix: string
 }
@@ -16,12 +19,14 @@ export function createIntakeDrawerTag(getLocals: () => DrawerLocals): TagContrac
       const line = token.loc.start.line
 
       buffer.outputRaw(
-        `<link rel="stylesheet" href="${apiPrefix}/assets/intake.css?v=17">` +
+        `<link rel="stylesheet" href="${apiPrefix}/assets/intake.css?v=${ASSET_VERSION}">` +
           `<div id="ai2h-intake-root" data-api-prefix="${apiPrefix.replace(/"/g, '&quot;')}" hidden></div>` +
           `<script>window.__AI2H_INTAKE__={apiPrefix:${safePrefix},csrfToken:`
       )
       buffer.outputExpression(`JSON.stringify(state.csrfToken || '')`, filename, line, false)
-      buffer.outputRaw(`}</script><script src="${apiPrefix}/assets/intake.js?v=17" defer></script>`)
+      buffer.outputRaw(
+        `}</script><script src="${apiPrefix}/assets/intake.js?v=${ASSET_VERSION}" defer></script>`
+      )
     },
   }
 }
