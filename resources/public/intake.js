@@ -77,6 +77,9 @@
   const config = window.__AI2H_INTAKE__ || {}
   const apiPrefix = (config.apiPrefix || '/__intake').replace(/\/$/, '')
   const MEMORY_KEY = `ai2h-intake:memory:${apiPrefix}`
+  const otpEnabled = config.otp !== false
+  const SESSION_KEY = `ai2h-intake:session:${apiPrefix}`
+  const REVEAL_KEY = `ai2h-intake:revealed:${apiPrefix}`
 
   function csrfHeaders() {
     const fromConfig = typeof config.csrfToken === 'string' ? config.csrfToken : ''
@@ -85,7 +88,59 @@
     return token ? { 'X-CSRF-Token': token } : {}
   }
 
+  function readStoredSession() {
+    try {
+      const data = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null')
+      if (!data || typeof data.token !== 'string' || typeof data.expiresAt !== 'string') return null
+      if (Date.parse(data.expiresAt) <= Date.now()) {
+        localStorage.removeItem(SESSION_KEY)
+        return null
+      }
+      return data
+    } catch {
+      return null
+    }
+  }
+
+  function storeSession(session) {
+    try {
+      if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session))
+      else localStorage.removeItem(SESSION_KEY)
+    } catch {
+      // quota / private mode
+    }
+  }
+
+  function readRevealed() {
+    if (!otpEnabled) return true
+    if (readStoredSession()) return true
+    try {
+      return sessionStorage.getItem(REVEAL_KEY) === '1'
+    } catch {
+      return false
+    }
+  }
+
+  function storeRevealed(revealed) {
+    try {
+      if (revealed) sessionStorage.setItem(REVEAL_KEY, '1')
+      else sessionStorage.removeItem(REVEAL_KEY)
+    } catch {
+      // private mode
+    }
+  }
+
   const state = {
+    revealed: readRevealed(),
+    session: otpEnabled ? readStoredSession() : null,
+    auth: {
+      step: 'email',
+      email: '',
+      code: '',
+      busy: false,
+      error: '',
+      info: '',
+    },
     open: false,
     tab: 'create',
     createStep: 1,
@@ -274,6 +329,163 @@
     await clearFilesMemory()
   }
 
+  function activeSession() {
+    if (!otpEnabled || !state.session) return null
+    if (Date.parse(state.session.expiresAt) <= Date.now()) {
+      state.session = null
+      storeSession(null)
+      return null
+    }
+    return state.session
+  }
+
+  function needsLogin() {
+    return otpEnabled && !activeSession()
+  }
+
+  function expireSession(message) {
+    state.session = null
+    storeSession(null)
+    state.auth.step = 'email'
+    state.auth.code = ''
+    state.auth.error = message
+    state.auth.info = ''
+  }
+
+  async function apiFetch(url, init = {}) {
+    const session = activeSession()
+    const headers = { ...(init.headers || {}) }
+    if (session) headers['X-Intake-Session'] = session.token
+    const response = await fetch(url, { ...init, headers })
+    if (otpEnabled && response.status === 401) {
+      expireSession('Session expirée, reconnectez-vous')
+      throw new Error('Session expirée, reconnectez-vous')
+    }
+    return response
+  }
+
+  async function errorMessage(response, fallback) {
+    const text = await response.text()
+    try {
+      const payload = JSON.parse(text)
+      if (payload && typeof payload.error === 'string') return payload.error
+    } catch {
+      // not JSON
+    }
+    return text || `${fallback} (${response.status})`
+  }
+
+  function focusAuthInput() {
+    requestAnimationFrame(() => document.getElementById('ai2h-intake-auth-input')?.focus())
+  }
+
+  async function submitRequestOtp(event) {
+    if (event) event.preventDefault()
+    const email = state.auth.email.trim()
+    if (!email || state.auth.busy) return
+
+    state.auth.busy = true
+    state.auth.error = ''
+    state.auth.info = ''
+    render()
+
+    try {
+      const response = await fetch(`${apiPrefix}/browser-auth/request-otp`, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          ...csrfHeaders(),
+        },
+        body: JSON.stringify({ email }),
+      })
+      if (!response.ok) throw new Error(await errorMessage(response, 'Envoi du code impossible'))
+      state.auth.step = 'code'
+      state.auth.code = ''
+      state.auth.info = 'Si cet email est autorisé, un code vient de lui être envoyé.'
+    } catch (error) {
+      state.auth.error = error instanceof Error ? error.message : 'Envoi du code impossible'
+    } finally {
+      state.auth.busy = false
+      render()
+      focusAuthInput()
+    }
+  }
+
+  async function submitVerifyOtp(event) {
+    if (event) event.preventDefault()
+    const code = state.auth.code.trim()
+    if (!/^\d{6}$/.test(code) || state.auth.busy) {
+      state.auth.error = 'Le code contient 6 chiffres'
+      render()
+      focusAuthInput()
+      return
+    }
+
+    state.auth.busy = true
+    state.auth.error = ''
+    render()
+
+    try {
+      const response = await fetch(`${apiPrefix}/browser-auth/verify-otp`, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          ...csrfHeaders(),
+        },
+        body: JSON.stringify({ email: state.auth.email.trim(), code }),
+      })
+      if (response.status === 401) throw new Error('Code invalide ou expiré')
+      if (!response.ok) throw new Error(await errorMessage(response, 'Vérification impossible'))
+      const payload = await response.json()
+      state.session = { token: payload.session_token, expiresAt: payload.expires_at }
+      storeSession(state.session)
+      state.auth = { step: 'email', email: state.auth.email, code: '', busy: false, error: '', info: '' }
+      loadIntakes()
+    } catch (error) {
+      state.auth.error = error instanceof Error ? error.message : 'Vérification impossible'
+      state.auth.busy = false
+      render()
+      focusAuthInput()
+    }
+  }
+
+  function logout() {
+    const session = activeSession()
+    if (session) {
+      fetch(`${apiPrefix}/browser-auth/logout`, {
+        method: 'POST',
+        headers: { 'X-Intake-Session': session.token, ...csrfHeaders() },
+      }).catch(() => {})
+    }
+    state.session = null
+    storeSession(null)
+    state.open = false
+    state.revealed = false
+    storeRevealed(false)
+    state.intakes = []
+    state.listTotal = 0
+    state.statusCounts = {}
+    render()
+  }
+
+  function toggleFromShortcut() {
+    if (!state.revealed) {
+      state.revealed = true
+      storeRevealed(true)
+      openDrawer()
+      if (needsLogin()) focusAuthInput()
+      return
+    }
+    if (state.open) {
+      closeDrawer()
+    } else {
+      openDrawer()
+      if (needsLogin()) focusAuthInput()
+    }
+  }
+
   function resolveCategory() {
     if (CATEGORIES.includes(state.kind)) return state.kind
     return 'feature'
@@ -393,7 +605,7 @@
     render()
 
     try {
-      const response = await fetch(`${apiPrefix}/intakes/${intake.intake_id}`, {
+      const response = await apiFetch(`${apiPrefix}/intakes/${intake.intake_id}`, {
         method: 'PATCH',
         headers: {
           Accept: 'application/json',
@@ -426,7 +638,7 @@
     render()
     try {
       const params = new URLSearchParams({ limit: '100', offset: '0' })
-      const response = await fetch(`${apiPrefix}/intakes?${params.toString()}`, {
+      const response = await apiFetch(`${apiPrefix}/intakes?${params.toString()}`, {
         headers: { Accept: 'application/json' },
       })
       if (!response.ok) throw new Error(`Impossible de charger les intakes (${response.status})`)
@@ -456,7 +668,7 @@
     render()
 
     try {
-      const response = await fetch(`${apiPrefix}/intakes/${intake.intake_id}`, {
+      const response = await apiFetch(`${apiPrefix}/intakes/${intake.intake_id}`, {
         method: 'PATCH',
         headers: {
           Accept: 'application/json',
@@ -492,7 +704,7 @@
     render()
 
     try {
-      const response = await fetch(`${apiPrefix}/intakes/${intake.intake_id}/archive`, {
+      const response = await apiFetch(`${apiPrefix}/intakes/${intake.intake_id}/archive`, {
         method: 'POST',
         headers: {
           Accept: 'application/json',
@@ -569,7 +781,7 @@
     render()
 
     try {
-      const response = await fetch(`${apiPrefix}/intakes`, {
+      const response = await apiFetch(`${apiPrefix}/intakes`, {
         method: 'POST',
         headers: {
           ...csrfHeaders(),
@@ -606,7 +818,7 @@
     if (state.closing) return
     state.open = true
     if (tab) state.tab = tab
-    loadIntakes()
+    if (!needsLogin()) loadIntakes()
     render({ animateOpen: true })
   }
 
@@ -1584,6 +1796,165 @@
     ])
   }
 
+  function renderLoginPanel() {
+    const auth = state.auth
+    const isCode = auth.step === 'code'
+
+    const input = isCode
+      ? el('input', {
+          id: 'ai2h-intake-auth-input',
+          name: 'code',
+          type: 'text',
+          inputmode: 'numeric',
+          autocomplete: 'one-time-code',
+          pattern: '\\d{6}',
+          maxlength: '6',
+          required: 'true',
+          placeholder: '123456',
+          value: auth.code,
+          onInput: (event) => {
+            auth.code = event.currentTarget.value
+          },
+        })
+      : el('input', {
+          id: 'ai2h-intake-auth-input',
+          name: 'email',
+          type: 'email',
+          autocomplete: 'email',
+          required: 'true',
+          placeholder: 'vous@exemple.com',
+          value: auth.email,
+          onInput: (event) => {
+            auth.email = event.currentTarget.value
+          },
+        })
+
+    return el('div', { className: 'ai2h-intake-panel is-active' }, [
+      el('div', { className: 'ai2h-intake-step' }, [
+        el('h3', {
+          className: 'ai2h-intake-step__title',
+          text: isCode ? 'Entrez le code reçu' : 'Accès propriétaire',
+        }),
+        el('p', {
+          className: 'ai2h-intake-step__lead',
+          text: isCode
+            ? `Code envoyé à ${auth.email.trim()}. Il expire dans 10 minutes.`
+            : 'Recevez un code de connexion par email. La session dure 2 heures.',
+        }),
+        el(
+          'form',
+          {
+            className: 'ai2h-intake-create-form',
+            onSubmit: isCode ? submitVerifyOtp : submitRequestOtp,
+          },
+          [
+            el('div', { className: 'ai2h-intake-field' }, [
+              el('label', {
+                text: isCode ? 'Code à 6 chiffres' : 'Email',
+                for: 'ai2h-intake-auth-input',
+              }),
+              input,
+            ]),
+            auth.error
+              ? el('p', { className: 'ai2h-intake-message ai2h-intake-message--error', text: auth.error })
+              : null,
+            auth.info
+              ? el('p', { className: 'ai2h-intake-message ai2h-intake-message--ok', text: auth.info })
+              : null,
+            el('div', { className: 'ai2h-intake-actions ai2h-intake-actions--publish' }, [
+              el('button', {
+                className: 'ai2h-intake-btn ai2h-intake-btn--primary ai2h-intake-btn--block',
+                type: 'submit',
+                text: auth.busy
+                  ? isCode
+                    ? 'Vérification…'
+                    : 'Envoi…'
+                  : isCode
+                    ? 'Se connecter'
+                    : 'Recevoir un code',
+                disabled: auth.busy ? 'true' : undefined,
+              }),
+            ]),
+            isCode
+              ? el('div', { className: 'ai2h-intake-actions ai2h-intake-actions--row' }, [
+                  el('button', {
+                    type: 'button',
+                    className: 'ai2h-intake-btn ai2h-intake-btn--secondary ai2h-intake-btn--grow',
+                    text: 'Changer d’email',
+                    disabled: auth.busy ? 'true' : undefined,
+                    onClick: () => {
+                      auth.step = 'email'
+                      auth.code = ''
+                      auth.error = ''
+                      auth.info = ''
+                      render()
+                      focusAuthInput()
+                    },
+                  }),
+                  el('button', {
+                    type: 'button',
+                    className: 'ai2h-intake-btn ai2h-intake-btn--secondary ai2h-intake-btn--grow',
+                    text: 'Renvoyer le code',
+                    disabled: auth.busy ? 'true' : undefined,
+                    onClick: () => submitRequestOtp(),
+                  }),
+                ])
+              : null,
+          ]
+        ),
+      ]),
+    ])
+  }
+
+  function renderTabs() {
+    return el('div', { className: 'ai2h-intake-tabs' }, [
+      el('button', {
+        type: 'button',
+        className: `ai2h-intake-tab${state.tab === 'create' ? ' is-active' : ''}`,
+        text: 'Créer',
+        onClick: () => {
+          state.tab = 'create'
+          if (!state.kind) state.createStep = 1
+          saveMemory()
+          render()
+        },
+      }),
+      el('button', {
+        type: 'button',
+        className: `ai2h-intake-tab${state.tab === 'clarify' ? ' is-active' : ''}`,
+        text: `À clarifier (${unclearCount()})`,
+        onClick: () => {
+          state.tab = 'clarify'
+          state.clarifyError = ''
+          saveMemory()
+          loadIntakes()
+        },
+      }),
+      el('button', {
+        type: 'button',
+        className: `ai2h-intake-tab${state.tab === 'verify' ? ' is-active' : ''}`,
+        text: `À vérifier (${toVerifyCount()})`,
+        onClick: () => {
+          state.tab = 'verify'
+          state.verifyError = ''
+          state.verifyOk = ''
+          saveMemory()
+          loadIntakes()
+        },
+      }),
+      el('button', {
+        type: 'button',
+        className: `ai2h-intake-tab${state.tab === 'list' ? ' is-active' : ''}`,
+        text: `Liste (${state.listTotal})`,
+        onClick: () => {
+          state.tab = 'list'
+          saveMemory()
+          loadIntakes()
+        },
+      }),
+    ])
+  }
+
   function render(options = {}) {
     if (state.capturing) {
       const existing = document.getElementById('ai2h-intake-root')
@@ -1591,10 +1962,19 @@
       return
     }
 
+    let root = document.getElementById('ai2h-intake-root')
+    if (!state.revealed) {
+      if (root) {
+        root.hidden = true
+        root.replaceChildren()
+      }
+      return
+    }
+
     const animateOpen = Boolean(options.animateOpen)
     const showOpen = state.open && !animateOpen && !state.closing
+    const loginRequired = needsLogin()
 
-    let root = document.getElementById('ai2h-intake-root')
     if (!root) {
       root = el('div', { id: 'ai2h-intake-root' })
       document.body.append(root)
@@ -1618,6 +1998,14 @@
       [
         el('div', { className: 'ai2h-intake-drawer__header' }, [
           el('h2', { className: 'ai2h-intake-drawer__title', text: 'Intake' }),
+          otpEnabled && !loginRequired
+            ? el('button', {
+                type: 'button',
+                className: 'ai2h-intake-logout',
+                text: 'Déconnexion',
+                onClick: logout,
+              })
+            : null,
           el('button', {
             type: 'button',
             className: 'ai2h-intake-close',
@@ -1626,56 +2014,15 @@
             onClick: closeDrawer,
           }),
         ]),
-        el('div', { className: 'ai2h-intake-tabs' }, [
-          el('button', {
-            type: 'button',
-            className: `ai2h-intake-tab${state.tab === 'create' ? ' is-active' : ''}`,
-            text: 'Créer',
-            onClick: () => {
-              state.tab = 'create'
-              if (!state.kind) state.createStep = 1
-              saveMemory()
-              render()
-            },
-          }),
-          el('button', {
-            type: 'button',
-            className: `ai2h-intake-tab${state.tab === 'clarify' ? ' is-active' : ''}`,
-            text: `À clarifier (${unclearCount()})`,
-            onClick: () => {
-              state.tab = 'clarify'
-              state.clarifyError = ''
-              saveMemory()
-              loadIntakes()
-            },
-          }),
-          el('button', {
-            type: 'button',
-            className: `ai2h-intake-tab${state.tab === 'verify' ? ' is-active' : ''}`,
-            text: `À vérifier (${toVerifyCount()})`,
-            onClick: () => {
-              state.tab = 'verify'
-              state.verifyError = ''
-              state.verifyOk = ''
-              saveMemory()
-              loadIntakes()
-            },
-          }),
-          el('button', {
-            type: 'button',
-            className: `ai2h-intake-tab${state.tab === 'list' ? ' is-active' : ''}`,
-            text: `Liste (${state.listTotal})`,
-            onClick: () => {
-              state.tab = 'list'
-              saveMemory()
-              loadIntakes()
-            },
-          }),
-        ]),
-        renderCreatePanel(),
-        renderClarifyPanel(),
-        renderVerifyPanel(),
-        renderListPanel(),
+        ...(loginRequired
+          ? [renderLoginPanel()]
+          : [
+              renderTabs(),
+              renderCreatePanel(),
+              renderClarifyPanel(),
+              renderVerifyPanel(),
+              renderListPanel(),
+            ]),
       ]
     )
 
@@ -1712,8 +2059,38 @@
     }
   }
 
+  const REVEAL_SEQUENCE = 'intake'
+  const REVEAL_SEQUENCE_TIMEOUT_MS = 1500
+  let typedSequence = ''
+  let typedAt = 0
+
+  function isTypingTarget(target) {
+    if (!(target instanceof HTMLElement)) return false
+    return target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)
+  }
+
+  function matchesRevealSequence(event) {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.key.length !== 1) return false
+    if (isTypingTarget(event.target)) return false
+
+    const now = Date.now()
+    if (now - typedAt > REVEAL_SEQUENCE_TIMEOUT_MS) typedSequence = ''
+    typedAt = now
+    typedSequence = (typedSequence + event.key.toLowerCase()).slice(-REVEAL_SEQUENCE.length)
+    if (typedSequence !== REVEAL_SEQUENCE) return false
+
+    typedSequence = ''
+    return true
+  }
+
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && state.open) closeDrawer()
+    if (event.key === 'Escape' && state.open) {
+      closeDrawer()
+      return
+    }
+    if (otpEnabled && !state.capturing && matchesRevealSequence(event)) {
+      toggleFromShortcut()
+    }
   })
 
   loadMemory()

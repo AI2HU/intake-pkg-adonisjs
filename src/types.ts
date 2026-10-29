@@ -71,6 +71,19 @@ export type IntakeConfig = {
   apiKey: string
   projectId: string
   routePrefix: string
+  /** Owners unlock the drawer with an email OTP; the API key is not used by the proxy. */
+  otp: boolean
+}
+
+export type IntakeRequestAuth = {
+  /** Browser session token (`its_…`). When set, it replaces the project API key. */
+  sessionToken?: string
+}
+
+export type BrowserSessionCreated = {
+  session_token: string
+  expires_at: string
+  project_id: string
 }
 
 export type CreateIntakeInput = {

@@ -11,6 +11,7 @@ const intakeConfig = defineConfig({
   apiKey: env.get('INTAKE_API_KEY', ''),
   projectId: env.get('INTAKE_PROJECT_ID', ''),
   routePrefix: '/__intake',
+  otp: true,
 })
 
 export default intakeConfig

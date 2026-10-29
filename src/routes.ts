@@ -18,6 +18,12 @@ export function registerIntakeRoutes(
     router.patch('/intakes/:intakeId', async (ctx) => controller.update(ctx))
     router.post('/intakes/:intakeId/archive', async (ctx) => controller.archive(ctx))
     router.get('/assets/:name', async (ctx) => controller.asset(ctx))
+
+    if (config.otp) {
+      router.post('/browser-auth/request-otp', async (ctx) => controller.requestOtp(ctx))
+      router.post('/browser-auth/verify-otp', async (ctx) => controller.verifyOtp(ctx))
+      router.post('/browser-auth/logout', async (ctx) => controller.logout(ctx))
+    }
   })
 
   group.prefix(prefix)

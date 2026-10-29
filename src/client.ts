@@ -1,12 +1,23 @@
 import { RuntimeException } from '@adonisjs/core/exceptions'
 import type {
+  BrowserSessionCreated,
   CreateIntakeInput,
   IntakeConfig,
   IntakeListResponse,
   IntakeRead,
+  IntakeRequestAuth,
   ListIntakesInput,
   UpdateIntakeInput,
 } from './types.ts'
+
+export class IntakeApiError extends RuntimeException {
+  constructor(
+    public statusCode: number,
+    public detail: string
+  ) {
+    super(`Intake API ${statusCode}: ${detail}`)
+  }
+}
 
 export class IntakeClient {
   #config: IntakeConfig
@@ -19,7 +30,10 @@ export class IntakeClient {
     return this.#config
   }
 
-  async listIntakes(input: ListIntakesInput = {}): Promise<IntakeListResponse> {
+  async listIntakes(
+    input: ListIntakesInput = {},
+    auth: IntakeRequestAuth = {}
+  ): Promise<IntakeListResponse> {
     const params = new URLSearchParams()
     if (input.status) params.set('intake_status', input.status)
     if (input.source) params.set('intake_source', input.source)
@@ -28,10 +42,10 @@ export class IntakeClient {
 
     const query = params.toString()
     const path = `/v1/projects/${this.#config.projectId}/intakes${query ? `?${query}` : ''}`
-    return this.#request<IntakeListResponse>(path, { method: 'GET' })
+    return this.#request<IntakeListResponse>(path, { method: 'GET' }, auth)
   }
 
-  async createIntake(input: CreateIntakeInput): Promise<IntakeRead> {
+  async createIntake(input: CreateIntakeInput, auth: IntakeRequestAuth = {}): Promise<IntakeRead> {
     const path = `/v1/projects/${this.#config.projectId}/intakes`
     const hasFiles = Boolean(input.files?.length)
     const title = input.title ?? ''
@@ -59,25 +73,33 @@ export class IntakeClient {
         )
       }
 
-      return this.#request<IntakeRead>(path, { method: 'POST', body: form })
+      return this.#request<IntakeRead>(path, { method: 'POST', body: form }, auth)
     }
 
-    return this.#request<IntakeRead>(path, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        title,
-        category: input.category,
-        body,
-        labels: input.labels ?? [],
-        linked_intake_id: input.linkedIntakeId ?? null,
-        image_urls: input.imageUrls ?? [],
-        client_context: input.clientContext ?? null,
-      }),
-    })
+    return this.#request<IntakeRead>(
+      path,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title,
+          category: input.category,
+          body,
+          labels: input.labels ?? [],
+          linked_intake_id: input.linkedIntakeId ?? null,
+          image_urls: input.imageUrls ?? [],
+          client_context: input.clientContext ?? null,
+        }),
+      },
+      auth
+    )
   }
 
-  async updateIntake(intakeId: string, input: UpdateIntakeInput): Promise<IntakeRead> {
+  async updateIntake(
+    intakeId: string,
+    input: UpdateIntakeInput,
+    auth: IntakeRequestAuth = {}
+  ): Promise<IntakeRead> {
     const path = `/v1/projects/${this.#config.projectId}/intakes/${intakeId}`
     const body: Record<string, unknown> = {}
     if (input.title !== undefined) body.title = input.title
@@ -88,27 +110,65 @@ export class IntakeClient {
     if (input.imageUrls !== undefined) body.image_urls = input.imageUrls
     if (input.verifiedAt !== undefined) body.verified_at = input.verifiedAt
 
-    return this.#request<IntakeRead>(path, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
+    return this.#request<IntakeRead>(
+      path,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+      auth
+    )
   }
 
-  async archiveIntake(intakeId: string): Promise<IntakeRead> {
+  async archiveIntake(intakeId: string, auth: IntakeRequestAuth = {}): Promise<IntakeRead> {
     const path = `/v1/projects/${this.#config.projectId}/intakes/${intakeId}/archive`
-    return this.#request<IntakeRead>(path, { method: 'POST' })
+    return this.#request<IntakeRead>(path, { method: 'POST' }, auth)
   }
 
-  async #request<T>(path: string, init: RequestInit): Promise<T> {
-    const headers = new Headers(init.headers)
-    headers.set('X-Api-Key', this.#config.apiKey)
-    headers.set('Accept', 'application/json')
+  async requestOtp(email: string): Promise<void> {
+    await this.#browserAuth('request-otp', { method: 'POST', json: { email } })
+  }
 
-    const response = await fetch(`${this.#config.baseUrl}${path}`, {
-      ...init,
-      headers,
+  async verifyOtp(email: string, code: string): Promise<BrowserSessionCreated> {
+    return this.#browserAuth<BrowserSessionCreated>('verify-otp', {
+      method: 'POST',
+      json: { email, code },
     })
+  }
+
+  async logout(sessionToken: string): Promise<void> {
+    await this.#browserAuth('logout', { method: 'POST', sessionToken })
+  }
+
+  async #browserAuth<T>(
+    action: string,
+    options: { method: string; json?: unknown; sessionToken?: string }
+  ): Promise<T> {
+    const headers = new Headers({ Accept: 'application/json' })
+    if (options.json !== undefined) headers.set('Content-Type', 'application/json')
+    if (options.sessionToken) headers.set('Authorization', `Bearer ${options.sessionToken}`)
+
+    return this.#send<T>(`/v1/projects/${this.#config.projectId}/browser-auth/${action}`, {
+      method: options.method,
+      headers,
+      body: options.json !== undefined ? JSON.stringify(options.json) : undefined,
+    })
+  }
+
+  async #request<T>(path: string, init: RequestInit, auth: IntakeRequestAuth): Promise<T> {
+    const headers = new Headers(init.headers)
+    if (auth.sessionToken) {
+      headers.set('Authorization', `Bearer ${auth.sessionToken}`)
+    } else {
+      headers.set('X-Api-Key', this.#config.apiKey)
+    }
+    headers.set('Accept', 'application/json')
+    return this.#send<T>(path, { ...init, headers })
+  }
+
+  async #send<T>(path: string, init: RequestInit): Promise<T> {
+    const response = await fetch(`${this.#config.baseUrl}${path}`, init)
 
     const text = await response.text()
     let payload: unknown = null
@@ -125,7 +185,7 @@ export class IntakeClient {
         typeof payload === 'object' && payload && 'detail' in payload
           ? JSON.stringify((payload as { detail: unknown }).detail)
           : text || response.statusText
-      throw new RuntimeException(`Intake API ${response.status}: ${detail}`)
+      throw new IntakeApiError(response.status, detail)
     }
 
     return payload as T

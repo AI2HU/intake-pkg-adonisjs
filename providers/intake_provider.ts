@@ -50,6 +50,7 @@ export default class IntakeProvider {
     edge.registerTag(
       createIntakeDrawerTag(() => ({
         apiPrefix: prefix,
+        otp: config.otp,
       }))
     )
   }

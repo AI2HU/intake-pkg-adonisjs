@@ -137,6 +137,25 @@
   color: var(--ai2h-intake-accent) !important;
 }
 
+.ai2h-intake-logout {
+  margin-left: auto !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--ai2h-intake-muted) !important;
+  width: auto !important;
+  padding: 0.3rem 0.5rem !important;
+  border-radius: 0.4rem !important;
+  font: 600 0.8rem/1 system-ui, -apple-system, Segoe UI, sans-serif !important;
+  cursor: pointer !important;
+}
+
+.ai2h-intake-logout:hover,
+.ai2h-intake-logout:focus-visible {
+  background: #3a10780d !important;
+  color: var(--ai2h-intake-accent) !important;
+  outline: none;
+}
+
 .ai2h-intake-tabs {
   display: grid;
   grid-template-columns: 1fr 1.15fr 1.15fr 1fr;

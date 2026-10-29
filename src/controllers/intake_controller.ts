@@ -1,8 +1,16 @@
 import { readFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import type { HttpContext } from '@adonisjs/core/http'
-import type { IntakeClient } from '../client.ts'
-import type { IntakeCategory, IntakeClientContext, IntakeStatus } from '../types.ts'
+import { IntakeApiError, type IntakeClient } from '../client.ts'
+import type {
+  CreateIntakeInput,
+  IntakeCategory,
+  IntakeClientContext,
+  IntakeRequestAuth,
+  IntakeStatus,
+} from '../types.ts'
+
+const SESSION_HEADER = 'x-intake-session'
 
 const ASSET_TYPES: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
@@ -43,21 +51,91 @@ export class IntakeController {
     this.#resourcesRoot = resourcesRoot
   }
 
-  async list({ request, response }: HttpContext) {
+  /**
+   * In OTP mode the browser session is mandatory and the project API key is never used.
+   * Returns null after sending a 401 when the session header is missing.
+   */
+  #auth({ request, response }: HttpContext): IntakeRequestAuth | null {
+    if (!this.#client.config.otp) return {}
+    const token = String(request.header(SESSION_HEADER) ?? '').trim()
+    if (!token) {
+      response.unauthorized({ error: 'Session Intake requise' })
+      return null
+    }
+    return { sessionToken: token }
+  }
+
+  async #forward<T>(ctx: HttpContext, run: () => Promise<T>): Promise<T | void> {
+    try {
+      return await run()
+    } catch (error) {
+      if (error instanceof IntakeApiError && error.statusCode >= 400 && error.statusCode < 500) {
+        return ctx.response.status(error.statusCode).send({ error: error.detail })
+      }
+      throw error
+    }
+  }
+
+  async requestOtp(ctx: HttpContext) {
+    const email = String(ctx.request.input('email') ?? '').trim()
+    if (!email) {
+      return ctx.response.unprocessableEntity({ error: 'l’email est obligatoire' })
+    }
+    return this.#forward(ctx, async () => {
+      await this.#client.requestOtp(email)
+      return ctx.response.ok({ status: 'ok' })
+    })
+  }
+
+  async verifyOtp(ctx: HttpContext) {
+    const email = String(ctx.request.input('email') ?? '').trim()
+    const code = String(ctx.request.input('code') ?? '').trim()
+    if (!email || !/^\d{6}$/.test(code)) {
+      return ctx.response.unprocessableEntity({ error: 'email et code à 6 chiffres obligatoires' })
+    }
+    return this.#forward(ctx, async () => {
+      const session = await this.#client.verifyOtp(email, code)
+      return ctx.response.ok(session)
+    })
+  }
+
+  async logout(ctx: HttpContext) {
+    const auth = this.#auth(ctx)
+    if (!auth?.sessionToken) return
+    const sessionToken = auth.sessionToken
+    return this.#forward(ctx, async () => {
+      await this.#client.logout(sessionToken)
+      return ctx.response.noContent()
+    })
+  }
+
+  async list(ctx: HttpContext) {
+    const { request, response } = ctx
+    const auth = this.#auth(ctx)
+    if (!auth) return
+
     const status = request.input('intake_status') as IntakeStatus | undefined
     const limit = Number(request.input('limit', 50))
     const offset = Number(request.input('offset', 0))
 
-    const result = await this.#client.listIntakes({
-      status,
-      limit: Number.isFinite(limit) ? limit : 50,
-      offset: Number.isFinite(offset) ? offset : 0,
+    return this.#forward(ctx, async () => {
+      const result = await this.#client.listIntakes(
+        {
+          status,
+          limit: Number.isFinite(limit) ? limit : 50,
+          offset: Number.isFinite(offset) ? offset : 0,
+        },
+        auth
+      )
+      return response.ok(result)
     })
-
-    return response.ok(result)
   }
 
-  async create({ request, response }: HttpContext) {
+  async create(ctx: HttpContext) {
+    const { request, response } = ctx
+    const auth = this.#auth(ctx)
+    if (!auth) return
+
     const titleRaw = request.input('title')
     const title = typeof titleRaw === 'string' ? titleRaw.trim() : ''
     const category = String(request.input('category') ?? '').trim()
@@ -84,7 +162,7 @@ export class IntakeController {
 
     const uploaded = request.files('files')
 
-    const files = []
+    const files: NonNullable<CreateIntakeInput['files']> = []
     for (const file of uploaded) {
       if (file.size <= 0 || !file.tmpPath) {
         continue
@@ -97,19 +175,27 @@ export class IntakeController {
       })
     }
 
-    const intake = await this.#client.createIntake({
-      title,
-      category,
-      body,
-      labels,
-      clientContext,
-      files: files.length ? files : undefined,
+    return this.#forward(ctx, async () => {
+      const intake = await this.#client.createIntake(
+        {
+          title,
+          category,
+          body,
+          labels,
+          clientContext,
+          files: files.length ? files : undefined,
+        },
+        auth
+      )
+      return response.created(intake)
     })
-
-    return response.created(intake)
   }
 
-  async update({ params, request, response }: HttpContext) {
+  async update(ctx: HttpContext) {
+    const { params, request, response } = ctx
+    const auth = this.#auth(ctx)
+    if (!auth) return
+
     const intakeId = String(params.intakeId || '').trim()
     if (!intakeId) {
       return response.unprocessableEntity({ error: 'intake_id est requis' })
@@ -164,18 +250,26 @@ export class IntakeController {
       })
     }
 
-    const intake = await this.#client.updateIntake(intakeId, payload)
-    return response.ok(intake)
+    return this.#forward(ctx, async () => {
+      const intake = await this.#client.updateIntake(intakeId, payload, auth)
+      return response.ok(intake)
+    })
   }
 
-  async archive({ params, response }: HttpContext) {
+  async archive(ctx: HttpContext) {
+    const { params, response } = ctx
+    const auth = this.#auth(ctx)
+    if (!auth) return
+
     const intakeId = String(params.intakeId || '').trim()
     if (!intakeId) {
       return response.unprocessableEntity({ error: 'intake_id est requis' })
     }
 
-    const intake = await this.#client.archiveIntake(intakeId)
-    return response.ok(intake)
+    return this.#forward(ctx, async () => {
+      const intake = await this.#client.archiveIntake(intakeId, auth)
+      return response.ok(intake)
+    })
   }
 
   async asset({ params, response }: HttpContext) {

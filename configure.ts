@@ -40,4 +40,11 @@ export async function configure(command: Configure) {
   command.logger.info(
     'Place @intakeDrawer() once, just before </body>, on every page that should show Intake.'
   )
+  command.logger.log('')
+  command.logger.info(
+    'OTP mode is on by default: the drawer stays hidden until you type "intake" on the page, and owners sign in with an email code.'
+  )
+  command.logger.log(
+    'Add owners as project contacts in Intake. INTAKE_API_KEY is only needed when otp: false.'
+  )
 }

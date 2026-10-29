@@ -40,7 +40,7 @@ INTAKE_API_KEY: Env.schema.string.optional(),
 INTAKE_PROJECT_ID: Env.schema.string.optional(),
 ```
 
-All three are optional. Missing values only log a warning; the app still boots. `INTAKE_BASE_URL` defaults to `https://intake.ai2h.tech`.
+All three are optional. Missing values only log a warning; the app still boots. `INTAKE_BASE_URL` defaults to `https://intake.ai2h.tech`. `INTAKE_API_KEY` is only used when `otp: false`.
 
 ## Drawer in your layout
 
@@ -68,6 +68,7 @@ const intakeConfig = defineConfig({
   apiKey: env.get('INTAKE_API_KEY', ''),
   projectId: env.get('INTAKE_PROJECT_ID', ''),
   routePrefix: '/__intake',
+  otp: true,
 })
 
 export default intakeConfig
@@ -76,17 +77,31 @@ export default intakeConfig
 | Option | Description |
 | --- | --- |
 | `baseUrl` | Intake API base URL |
-| `apiKey` | Project API key (`itk_...`) |
+| `apiKey` | Project API key (`itk_...`). Ignored when `otp` is `true` |
 | `projectId` | Intake project id |
 | `routePrefix` | Local proxy + assets prefix (default `/__intake`) |
+| `otp` | Owner-only access with email OTP (default `true`) |
 
 The provider registers routes under `routePrefix`:
 
 - `GET/POST /__intake/intakes`
 - `PATCH /__intake/intakes/:intakeId`
+- `POST /__intake/intakes/:intakeId/archive`
 - `GET /__intake/assets/intake.{js,css}`
+- `POST /__intake/browser-auth/{request-otp,verify-otp,logout}` (OTP mode only)
 
 Mutating drawer requests send `X-CSRF-Token` using the Shield `csrfToken` shared with Edge (or a `<meta name="csrf-token">` if present).
+
+## OTP mode (default)
+
+With `otp: true`:
+
+1. The drawer is **hidden** for every visitor. Type **`intake`** anywhere on the page (outside a text field) to show it; typing it again toggles the drawer.
+2. The drawer asks for an email. Intake emails a 6-digit code, but only to emails registered as **project contacts** in Intake (`POST /v1/projects/{id}/contacts`, internal key).
+3. After the code is verified, the browser keeps a 2-hour session in `localStorage`. The toggle button stays visible while the session is valid. **Déconnexion** ends the session and hides the drawer again.
+4. Every `/__intake/intakes*` call must carry that session (`X-Intake-Session` header, sent by the drawer). The proxy forwards it to Intake as `Authorization: Bearer`, and the project API key is **never** used. Requests without a session get **401**, so the proxy cannot be used by anonymous visitors.
+
+Set `otp: false` to restore the previous behavior: drawer always visible, proxy authenticated with `INTAKE_API_KEY`.
 
 ## Use the client in your app
 
@@ -99,6 +114,8 @@ await intake.createIntake({
   title: 'Checkout error',
 })
 ```
+
+Server-side calls use `INTAKE_API_KEY` unless you pass a browser session: `intake.listIntakes({}, { sessionToken })`.
 
 Or import `IntakeClient` / types from `@ai2h/adonisjs-intake`.
 
