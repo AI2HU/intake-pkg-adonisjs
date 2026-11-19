@@ -13,6 +13,7 @@ export function registerIntakeRoutes(
   const prefix = config.routePrefix.replace(/\/$/, '') || '/__intake'
 
   const group = router.group(() => {
+    router.get('/authorization', async (ctx) => controller.authorization(ctx))
     router.get('/intakes', async (ctx) => controller.list(ctx))
     router.post('/intakes', async (ctx) => controller.create(ctx))
     router.patch('/intakes/:intakeId', async (ctx) => controller.update(ctx))

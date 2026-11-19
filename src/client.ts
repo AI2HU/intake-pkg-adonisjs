@@ -2,6 +2,7 @@ import { RuntimeException } from '@adonisjs/core/exceptions'
 import type {
   BrowserSessionCreated,
   CreateIntakeInput,
+  IntakeAuthorization,
   IntakeConfig,
   IntakeListResponse,
   IntakeRead,
@@ -28,6 +29,15 @@ export class IntakeClient {
 
   get config() {
     return this.#config
+  }
+
+  /**
+   * Categories the caller may use. A browser session is limited to its contact's categories;
+   * the project API key gets every category.
+   */
+  async getAuthorization(auth: IntakeRequestAuth = {}): Promise<IntakeAuthorization> {
+    const path = `/v1/projects/${this.#config.projectId}/authorization`
+    return this.#request<IntakeAuthorization>(path, { method: 'GET' }, auth)
   }
 
   async listIntakes(

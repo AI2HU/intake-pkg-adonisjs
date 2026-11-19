@@ -6,6 +6,7 @@ export type IntakeStatus =
   | 'qualified'
   | 'scoped'
   | 'completed'
+  | 'failed'
   | 'archived'
 
 export type ConsoleLogLevel = 'log' | 'info' | 'warn' | 'error' | 'debug'
@@ -50,6 +51,8 @@ export type IntakeRead = {
   intake_bug_pipeline_status: string | null
   intake_pr_url: string | null
   intake_agent_retry_count: number
+  /** Agent's closing note: what it did (e.g. Orbiit OS changes) or why it failed. */
+  intake_agent_note: string | null
   intake_verified_at: string | null
   intake_created_at: string
   intake_updated_at: string
@@ -73,6 +76,14 @@ export type IntakeConfig = {
   routePrefix: string
   /** Owners unlock the drawer with an email OTP; the API key is not used by the proxy. */
   otp: boolean
+}
+
+/** What the caller may do on the project's intakes (`GET /v1/projects/{id}/authorization`). */
+export type IntakeAuthorization = {
+  /** Categories the caller may create, list, update and archive. Canonical order: feature, bug, ui. */
+  categories: IntakeCategory[]
+  /** Contact behind a browser session; `null` for the project API key. */
+  contact: { email: string; name: string | null } | null
 }
 
 export type IntakeRequestAuth = {

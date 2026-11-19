@@ -84,6 +84,7 @@ export default intakeConfig
 
 The provider registers routes under `routePrefix`:
 
+- `GET /__intake/authorization`
 - `GET/POST /__intake/intakes`
 - `PATCH /__intake/intakes/:intakeId`
 - `POST /__intake/intakes/:intakeId/archive`
@@ -98,8 +99,9 @@ With `otp: true`:
 
 1. The drawer is **hidden** for every visitor. Type **`intake`** anywhere on the page (outside a text field) to show it; typing it again toggles the drawer.
 2. The drawer asks for an email. Intake emails a 6-digit code, but only to emails registered as **project contacts** in Intake (`POST /v1/projects/{id}/contacts`, internal key).
-3. After the code is verified, the browser keeps a 2-hour session in `localStorage`. The toggle button stays visible while the session is valid. **Déconnexion** ends the session and hides the drawer again.
-4. Every `/__intake/intakes*` call must carry that session (`X-Intake-Session` header, sent by the drawer). The proxy forwards it to Intake as `Authorization: Bearer`, and the project API key is **never** used. Requests without a session get **401**, so the proxy cannot be used by anonymous visitors.
+3. Each contact is authorized for a set of intake categories (`feature`, `bug`, `ui`, set with `categories` on the Intake contact). After sign-in the drawer fetches `GET /__intake/authorization` and only offers those categories; with a single category it is preselected and the type step is skipped. Intake rejects other categories and hides intakes of categories the contact cannot access.
+4. After the code is verified, the browser keeps a 2-hour session in `localStorage`. The toggle button stays visible while the session is valid. **Déconnexion** ends the session and hides the drawer again.
+5. Every `/__intake/intakes*` call must carry that session (`X-Intake-Session` header, sent by the drawer). The proxy forwards it to Intake as `Authorization: Bearer`, and the project API key is **never** used. Requests without a session get **401**, so the proxy cannot be used by anonymous visitors.
 
 Set `otp: false` to restore the previous behavior: drawer always visible, proxy authenticated with `INTAKE_API_KEY`.
 
@@ -116,6 +118,8 @@ await intake.createIntake({
 ```
 
 Server-side calls use `INTAKE_API_KEY` unless you pass a browser session: `intake.listIntakes({}, { sessionToken })`.
+
+`intake.getAuthorization({ sessionToken })` returns the categories that session may use (`{ categories, contact }`). With the API key, every category is allowed.
 
 Or import `IntakeClient` / types from `@ai2h/adonisjs-intake`.
 

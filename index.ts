@@ -4,6 +4,7 @@ export { defineConfig } from './src/define_config.ts'
 export { IntakeApiError, IntakeClient } from './src/client.ts'
 export type {
   BrowserSessionCreated,
+  IntakeAuthorization,
   IntakeCategory,
   IntakeConfig,
   IntakeFileRead,

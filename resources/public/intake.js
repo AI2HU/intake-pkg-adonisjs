@@ -1,5 +1,5 @@
 ;(() => {
-  const STATUSES = ['received', 'unclear', 'scoped', 'qualified', 'completed', 'archived']
+  const STATUSES = ['received', 'unclear', 'scoped', 'qualified', 'completed', 'failed', 'archived']
   const CATEGORIES = ['feature', 'bug', 'ui']
   const KINDS = [...CATEGORIES, 'unknown']
   const CONSOLE_BUFFER_MAX = 100
@@ -142,6 +142,10 @@
       info: '',
     },
     open: false,
+    /** Categories the user may use, from GET /authorization. `null` until loaded. */
+    categories: null,
+    authzLoading: false,
+    authzError: '',
     tab: 'create',
     createStep: 1,
     kind: null,
@@ -325,8 +329,63 @@
     state.files = []
     state.createError = ''
     state.createOk = ''
+    applyCategoryAccess()
     saveMemory()
     await clearFilesMemory()
+  }
+
+  function allowedCategories() {
+    return Array.isArray(state.categories) ? state.categories : []
+  }
+
+  /** Keeps the create form consistent with the categories the user may use. */
+  function applyCategoryAccess() {
+    if (!Array.isArray(state.categories)) return
+    const allowed = state.categories
+    if (allowed.length === 1) {
+      // A single category: preselect it and skip the type step.
+      state.kind = allowed[0]
+      state.createStep = 2
+    } else if (
+      state.kind &&
+      (state.kind === 'unknown' ? allowed.length < 2 : !allowed.includes(state.kind))
+    ) {
+      state.kind = null
+      state.createStep = 1
+    }
+    for (const [id, category] of Object.entries(state.clarifyCategories)) {
+      if (category && !allowed.includes(category)) delete state.clarifyCategories[id]
+    }
+  }
+
+  async function loadAuthorization() {
+    if (needsLogin() || state.authzLoading) return
+    state.authzLoading = true
+    state.authzError = ''
+    render()
+    try {
+      const response = await apiFetch(`${apiPrefix}/authorization`, {
+        headers: { Accept: 'application/json' },
+      })
+      if (response.status === 404) {
+        // Intake API without per-user authorization: every category is allowed.
+        state.categories = [...CATEGORIES]
+      } else if (!response.ok) {
+        throw new Error(await errorMessage(response, 'Impossible de charger vos autorisations'))
+      } else {
+        const payload = await response.json()
+        const granted = Array.isArray(payload?.categories) ? payload.categories : []
+        state.categories = CATEGORIES.filter((category) => granted.includes(category))
+      }
+      applyCategoryAccess()
+      saveMemory()
+    } catch (error) {
+      state.authzError =
+        error instanceof Error ? error.message : 'Impossible de charger vos autorisations'
+    } finally {
+      state.authzLoading = false
+      render()
+    }
   }
 
   function activeSession() {
@@ -345,6 +404,7 @@
 
   function expireSession(message) {
     state.session = null
+    state.categories = null
     storeSession(null)
     state.auth.step = 'email'
     state.auth.code = ''
@@ -442,6 +502,7 @@
       state.session = { token: payload.session_token, expiresAt: payload.expires_at }
       storeSession(state.session)
       state.auth = { step: 'email', email: state.auth.email, code: '', busy: false, error: '', info: '' }
+      loadAuthorization()
       loadIntakes()
     } catch (error) {
       state.auth.error = error instanceof Error ? error.message : 'Vérification impossible'
@@ -460,6 +521,7 @@
       }).catch(() => {})
     }
     state.session = null
+    state.categories = null
     storeSession(null)
     state.open = false
     state.revealed = false
@@ -487,8 +549,11 @@
   }
 
   function resolveCategory() {
-    if (CATEGORIES.includes(state.kind)) return state.kind
-    return 'feature'
+    const allowed = allowedCategories()
+    if (allowed.includes(state.kind)) return state.kind
+    // "Je ne sais pas": file it under an allowed category, qualification will refine it.
+    if (allowed.includes('feature')) return 'feature'
+    return allowed[0] || 'feature'
   }
 
   function el(tag, attrs = {}, children = []) {
@@ -818,7 +883,10 @@
     if (state.closing) return
     state.open = true
     if (tab) state.tab = tab
-    if (!needsLogin()) loadIntakes()
+    if (!needsLogin()) {
+      loadAuthorization()
+      loadIntakes()
+    }
     render({ animateOpen: true })
   }
 
@@ -1211,7 +1279,11 @@
         title: 'Je ne sais pas',
         hint: 'Pas sûr · on tranchera plus tard',
       },
-    ]
+    ].filter((option) =>
+      option.kind === 'unknown'
+        ? allowedCategories().length > 1
+        : allowedCategories().includes(option.kind)
+    )
 
     return el('div', { className: 'ai2h-intake-step' }, [
       el('p', {
@@ -1253,9 +1325,11 @@
             ? 'Je ne sais pas'
             : 'Fonctionnalité'
 
+    const singleCategory = allowedCategories().length === 1
+
     return el('div', { className: 'ai2h-intake-step' }, [
       el('div', { className: 'ai2h-intake-step__bar' }, [
-        el('button', {
+        singleCategory ? null : el('button', {
           type: 'button',
           className: 'ai2h-intake-back',
           text: '← Type',
@@ -1268,7 +1342,7 @@
         }),
         el('p', {
           className: 'ai2h-intake-step__eyebrow',
-          text: 'Étape 2 sur 2 · ' + kindLabel,
+          text: singleCategory ? kindLabel : 'Étape 2 sur 2 · ' + kindLabel,
         }),
       ]),
       el('h3', {
@@ -1313,9 +1387,37 @@
     ])
   }
 
+  function renderCreateAccess() {
+    if (state.categories === null && state.authzError) {
+      return el('div', { className: 'ai2h-intake-step' }, [
+        el('p', { className: 'ai2h-intake-message ai2h-intake-message--error', text: state.authzError }),
+        el('div', { className: 'ai2h-intake-actions' }, [
+          el('button', {
+            type: 'button',
+            className: 'ai2h-intake-btn ai2h-intake-btn--secondary',
+            text: 'Réessayer',
+            onClick: () => loadAuthorization(),
+          }),
+        ]),
+      ])
+    }
+    if (state.categories === null) {
+      return el('p', { className: 'ai2h-intake-empty', text: 'Chargement…' })
+    }
+    return el('p', {
+      className: 'ai2h-intake-empty',
+      text: 'Votre compte n’est autorisé sur aucun type d’intake.',
+    })
+  }
+
   function renderCreatePanel() {
+    const canCreate = allowedCategories().length > 0
     return el('div', { className: `ai2h-intake-panel${state.tab === 'create' ? ' is-active' : ''}` }, [
-      state.createStep === 1 ? renderCreateStepKind() : renderCreateStepDetails(),
+      !canCreate
+        ? renderCreateAccess()
+        : state.createStep === 1
+          ? renderCreateStepKind()
+          : renderCreateStepDetails(),
     ])
   }
 
@@ -1325,6 +1427,7 @@
     scoped: 'scopé',
     qualified: 'qualifié',
     completed: 'complété',
+    failed: 'échec',
     archived: 'archivé',
   }
 
@@ -1362,6 +1465,12 @@
     implemented: 'implémenté',
   }
 
+  const CATEGORY_OPTION_LABELS = {
+    feature: 'Fonctionnalité',
+    bug: 'Bug',
+    ui: 'Interface',
+  }
+
   const CATEGORY_LABELS = {
     feature: 'fonctionnalité',
     bug: 'bug',
@@ -1388,8 +1497,8 @@
   }
 
   function statusDisplay(item) {
-    if (item.intake_status === 'completed') {
-      return STATUS_LABELS.completed
+    if (item.intake_status === 'completed' || item.intake_status === 'failed') {
+      return STATUS_LABELS[item.intake_status]
     }
 
     const step = pipelineStepLabel(item)
@@ -1403,6 +1512,24 @@
     }
 
     return STATUS_LABELS[item.intake_status] || item.intake_status
+  }
+
+  // Agent's closing note: what it did (e.g. changes made in Orbiit OS) or why it failed.
+  function renderAgentNote(item) {
+    const note = typeof item.intake_agent_note === 'string' ? item.intake_agent_note.trim() : ''
+    if (!note) return null
+    const failed = item.intake_status === 'failed'
+    return el(
+      'div',
+      { className: `ai2h-intake-item__note${failed ? ' ai2h-intake-item__note--failed' : ''}` },
+      [
+        el('strong', {
+          className: 'ai2h-intake-item__note-label',
+          text: failed ? 'Pourquoi ça a échoué' : 'Ce qui a été fait',
+        }),
+        el('p', { className: 'ai2h-intake-item__note-text', text: note }),
+      ]
+    )
   }
 
   function renderClarifyPanel() {
@@ -1439,7 +1566,7 @@
                   el('h3', { className: 'ai2h-intake-item__title', text: item.intake_title }),
                   el('div', { className: 'ai2h-intake-item__meta' }, [
                     el('span', {
-                      className: 'ai2h-intake-status',
+                      className: `ai2h-intake-status${item.intake_status === 'failed' ? ' ai2h-intake-status--failed' : ''}`,
                       text: statusDisplay(item),
                     }),
                     el('span', {
@@ -1455,7 +1582,7 @@
                     : null,
                   expanded
                     ? el('div', { className: 'ai2h-intake-clarify' }, [
-                        el('div', { className: 'ai2h-intake-field' }, [
+                        allowedCategories().length < 2 ? null : el('div', { className: 'ai2h-intake-field' }, [
                           el('label', {
                             text: 'Catégorie (si vous la connaissez)',
                             for: `ai2h-clarify-cat-${item.intake_id}`,
@@ -1472,9 +1599,9 @@
                             },
                             [
                               el('option', { value: '', text: 'Ne pas modifier' }),
-                              el('option', { value: 'feature', text: 'Fonctionnalité' }),
-                              el('option', { value: 'bug', text: 'Bug' }),
-                              el('option', { value: 'ui', text: 'Interface' }),
+                              ...allowedCategories().map((category) =>
+                                el('option', { value: category, text: CATEGORY_OPTION_LABELS[category] })
+                              ),
                             ]
                           ),
                         ]),
@@ -1572,7 +1699,7 @@
                   el('h3', { className: 'ai2h-intake-item__title', text: item.intake_title }),
                   el('div', { className: 'ai2h-intake-item__meta' }, [
                     el('span', {
-                      className: 'ai2h-intake-status',
+                      className: `ai2h-intake-status${item.intake_status === 'failed' ? ' ai2h-intake-status--failed' : ''}`,
                       text: statusDisplay(item),
                     }),
                     el('span', {
@@ -1586,6 +1713,7 @@
                   item.intake_body
                     ? el('p', { className: 'ai2h-intake-item__body', text: item.intake_body })
                     : null,
+                  renderAgentNote(item),
                   expanded && files.length > 0
                     ? el(
                         'div',
@@ -1718,7 +1846,7 @@
                   el('h3', { className: 'ai2h-intake-item__title', text: item.intake_title }),
                   el('div', { className: 'ai2h-intake-item__meta' }, [
                     el('span', {
-                      className: 'ai2h-intake-status',
+                      className: `ai2h-intake-status${item.intake_status === 'failed' ? ' ai2h-intake-status--failed' : ''}`,
                       text: statusDisplay(item),
                     }),
                     el('span', {
@@ -1737,6 +1865,7 @@
                           text: 'Aucun détail',
                         })
                     : null,
+                  expanded || item.intake_status === 'failed' ? renderAgentNote(item) : null,
                   expanded && files.length > 0
                     ? el(
                         'div',

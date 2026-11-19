@@ -109,6 +109,15 @@ export class IntakeController {
     })
   }
 
+  async authorization(ctx: HttpContext) {
+    const auth = this.#auth(ctx)
+    if (!auth) return
+    return this.#forward(ctx, async () => {
+      const authorization = await this.#client.getAuthorization(auth)
+      return ctx.response.ok(authorization)
+    })
+  }
+
   async list(ctx: HttpContext) {
     const { request, response } = ctx
     const auth = this.#auth(ctx)

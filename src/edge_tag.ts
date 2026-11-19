@@ -1,7 +1,7 @@
 import type { TagContract } from 'edge.js/types'
 
 /** Keep in sync with package.json version — busts browser/CDN cache of drawer assets. */
-const ASSET_VERSION = '0.2.0'
+const ASSET_VERSION = '0.3.0'
 
 type DrawerLocals = {
   apiPrefix: string
