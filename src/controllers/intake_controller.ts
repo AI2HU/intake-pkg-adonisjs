@@ -99,6 +99,17 @@ export class IntakeController {
     })
   }
 
+  async exchangeLoginLink(ctx: HttpContext) {
+    const token = String(ctx.request.input('token') ?? '').trim()
+    if (!token) {
+      return ctx.response.unprocessableEntity({ error: 'le lien de connexion est obligatoire' })
+    }
+    return this.#forward(ctx, async () => {
+      const session = await this.#client.exchangeLoginLink(token)
+      return ctx.response.ok(session)
+    })
+  }
+
   async logout(ctx: HttpContext) {
     const auth = this.#auth(ctx)
     if (!auth?.sessionToken) return
@@ -163,10 +174,11 @@ export class IntakeController {
       }
     }
 
-    if (!body || !isCategory(category)) {
-      return response.unprocessableEntity({
-        error: 'le corps et la catégorie (feature|bug|ui) sont obligatoires',
-      })
+    if (!body) {
+      return response.unprocessableEntity({ error: 'le corps est obligatoire' })
+    }
+    if (category && !isCategory(category)) {
+      return response.unprocessableEntity({ error: 'catégorie invalide (feature|bug|ui)' })
     }
 
     const uploaded = request.files('files')
@@ -188,7 +200,7 @@ export class IntakeController {
       const intake = await this.#client.createIntake(
         {
           title,
-          category,
+          category: isCategory(category) ? category : undefined,
           body,
           labels,
           clientContext,

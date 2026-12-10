@@ -23,6 +23,7 @@ export function registerIntakeRoutes(
     if (config.otp) {
       router.post('/browser-auth/request-otp', async (ctx) => controller.requestOtp(ctx))
       router.post('/browser-auth/verify-otp', async (ctx) => controller.verifyOtp(ctx))
+      router.post('/browser-auth/exchange', async (ctx) => controller.exchangeLoginLink(ctx))
       router.post('/browser-auth/logout', async (ctx) => controller.logout(ctx))
     }
   })
