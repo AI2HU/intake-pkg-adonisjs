@@ -42,7 +42,7 @@ export async function configure(command: Configure) {
   )
   command.logger.log('')
   command.logger.info(
-    'OTP mode is on by default: the drawer stays hidden until you type "intake" on the page, and owners sign in with an email code.'
+    'OTP mode is on by default: the drawer stays hidden until you type "intake" on the page (`shortcut` option), and owners sign in with an email code.'
   )
   command.logger.log(
     'Add owners as project contacts in Intake. INTAKE_API_KEY is only needed when otp: false.'

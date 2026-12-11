@@ -1,5 +1,7 @@
+import { openAsBlob } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
+import { Readable, Transform } from 'node:stream'
 import type { HttpContext } from '@adonisjs/core/http'
 import { IntakeApiError, type IntakeClient } from '../client.ts'
 import type {
@@ -20,6 +22,26 @@ const ASSET_TYPES: Record<string, string> = {
 const ALLOWED_ASSETS = new Set(['intake.css', 'intake.js'])
 
 const CATEGORIES: readonly IntakeCategory[] = ['feature', 'bug', 'ui']
+
+/**
+ * Largest intake upload request streamed to the API (several files of up to 250 MB each).
+ * Same default as the Astro Node adapter's `bodySizeLimit`.
+ */
+const MAX_UPLOAD_REQUEST_BYTES = 1024 * 1024 * 1024
+
+class RequestTooLargeError extends Error {}
+
+/** Passes bytes through and fails once more than `limit` went by. */
+function limitBytes(limit: number) {
+  let seen = 0
+  return new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      seen += chunk.length
+      if (seen > limit) callback(new RequestTooLargeError())
+      else callback(null, chunk)
+    },
+  })
+}
 
 function isCategory(value: string): value is IntakeCategory {
   return (CATEGORIES as readonly string[]).includes(value)
@@ -112,8 +134,11 @@ export class IntakeController {
 
   async logout(ctx: HttpContext) {
     const auth = this.#auth(ctx)
-    if (!auth?.sessionToken) return
+    if (!auth) return
     const sessionToken = auth.sessionToken
+    if (!sessionToken) {
+      return ctx.response.unauthorized({ error: 'Session Intake requise' })
+    }
     return this.#forward(ctx, async () => {
       await this.#client.logout(sessionToken)
       return ctx.response.noContent()
@@ -156,6 +181,14 @@ export class IntakeController {
     const auth = this.#auth(ctx)
     if (!auth) return
 
+    // Files (videos up to 250 MB): the provider has the body parser skip this route, so
+    // the body is still unread and goes through as a stream; the API checks the fields.
+    const contentType = String(request.header('content-type') ?? '')
+    const raw = request.request
+    if (contentType.toLowerCase().includes('multipart/form-data') && !raw.readableEnded) {
+      return this.#streamCreate(ctx, contentType, auth)
+    }
+
     const titleRaw = request.input('title')
     const title = typeof titleRaw === 'string' ? titleRaw.trim() : ''
     const category = String(request.input('category') ?? '').trim()
@@ -172,6 +205,8 @@ export class IntakeController {
       } catch {
         labels = undefined
       }
+    } else if (Array.isArray(labelsRaw) && labelsRaw.every((item) => typeof item === 'string')) {
+      labels = labelsRaw
     }
 
     if (!body) {
@@ -188,7 +223,10 @@ export class IntakeController {
       if (file.size <= 0 || !file.tmpPath) {
         continue
       }
-      const data = await readFile(file.tmpPath)
+      // A blob backed by the temp file: streamed to the API, never loaded in memory.
+      const data = await openAsBlob(file.tmpPath, {
+        type: file.headers['content-type'] || 'application/octet-stream',
+      })
       files.push({
         data,
         filename: file.clientName || 'screenshot.png',
@@ -210,6 +248,32 @@ export class IntakeController {
       )
       return response.created(intake)
     })
+  }
+
+  async #streamCreate(ctx: HttpContext, contentType: string, auth: IntakeRequestAuth) {
+    const { request, response } = ctx
+    const tooLarge = () =>
+      response.status(413).send({ error: 'la demande dépasse 1 Go de fichiers' })
+
+    const declared = Number(request.header('content-length'))
+    if (Number.isFinite(declared) && declared > MAX_UPLOAD_REQUEST_BYTES) {
+      return tooLarge()
+    }
+
+    const limited = request.request.pipe(limitBytes(MAX_UPLOAD_REQUEST_BYTES))
+    const body = Readable.toWeb(limited) as unknown as ReadableStream<Uint8Array>
+    try {
+      return await this.#forward(ctx, async () => {
+        const intake = await this.#client.createIntakeFromMultipart(body, contentType, auth)
+        return response.created(intake)
+      })
+    } catch (error) {
+      const cause = error instanceof Error ? (error.cause ?? error) : error
+      if (cause instanceof RequestTooLargeError || error instanceof RequestTooLargeError) {
+        return tooLarge()
+      }
+      throw error
+    }
   }
 
   async update(ctx: HttpContext) {

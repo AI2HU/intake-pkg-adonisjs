@@ -81,6 +81,8 @@ export default intakeConfig
 | `projectId` | Intake project id |
 | `routePrefix` | Local proxy + assets prefix (default `/__intake`) |
 | `otp` | Owner-only access with email OTP (default `true`) |
+| `proxy` | Drawer calls go through this app (default `true`). `false`: the browser calls the Intake API directly (see below) |
+| `shortcut` | Key sequence that shows/hides the drawer. Defaults to `'intake'` with OTP; `false` keeps the drawer button always visible |
 
 The provider registers routes under `routePrefix`:
 
@@ -89,7 +91,11 @@ The provider registers routes under `routePrefix`:
 - `PATCH /__intake/intakes/:intakeId`
 - `POST /__intake/intakes/:intakeId/archive`
 - `GET /__intake/assets/intake.{js,css}`
-- `POST /__intake/browser-auth/{request-otp,verify-otp,logout}` (OTP mode only)
+- `POST /__intake/browser-auth/{request-otp,verify-otp,exchange,logout}` (OTP mode only)
+
+### Direct mode (`proxy: false`)
+
+The drawer calls `{baseUrl}/v1/projects/{projectId}` from the browser, and only the assets route is registered. It requires `otp: true` (the project API key must stay on the server) and this site's origin in the Intake API's `CORS_ORIGINS`. `otp: false` with `proxy: false` throws at boot.
 
 Mutating drawer requests send `X-CSRF-Token` using the Shield `csrfToken` shared with Edge (or a `<meta name="csrf-token">` if present).
 
@@ -123,13 +129,22 @@ Server-side calls use `INTAKE_API_KEY` unless you pass a browser session: `intak
 
 Or import `IntakeClient` / types from `@ai2h/adonisjs-intake`.
 
+## Uploads (screenshots and videos)
+
+The drawer attaches images and videos, up to 250 MB per file (the Intake API's `INTAKE_UPLOAD_MAX_BYTES`). The provider adds `POST {routePrefix}/intakes` to the body parser's `multipart.processManually`, so that request is streamed to the Intake API as it arrives: no temp files, nothing held in memory, and your `multipart.limit` does not apply to it. The proxy caps one request at 1 GB of files (413 above).
+
+If your `config/bodyparser.ts` has no `multipart.processManually` array, or `autoProcess` lists routes, the body parser handles the upload instead: raise `multipart.limit` (e.g. `'1gb'`) for videos, and files then go from its temp files to the API.
+
+A reverse proxy in front of the app must accept large bodies too (nginx `client_max_body_size`, Cloudflare caps 100 MB on Free and Pro plans).
+
 ## Checklist
 
 1. `npm install @ai2h/adonisjs-intake`
 2. `node ace configure @ai2h/adonisjs-intake`
 3. Set `INTAKE_*` in `.env` and `start/env.ts`
 4. Add `@intakeDrawer()` before `</body>`
-5. Restart the app and open a page that uses your layout
+5. Raise `multipart.limit` in `config/bodyparser.ts` for video uploads (see above)
+6. Restart the app and open a page that uses your layout
 
 ## License
 

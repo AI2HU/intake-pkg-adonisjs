@@ -4,8 +4,8 @@ import { pathToFileURL } from 'node:url'
 import type { ApplicationService } from '@adonisjs/core/types'
 import { IntakeClient } from '../src/client.ts'
 import { createIntakeDrawerTag } from '../src/edge_tag.ts'
-import { registerIntakeRoutes } from '../src/routes.ts'
-import type { IntakeConfig } from '../src/types.ts'
+import { intakeUploadPattern, registerIntakeRoutes } from '../src/routes.ts'
+import type { IntakeConfig, IntakeDrawerConfig } from '../src/types.ts'
 
 declare module '@adonisjs/core/types' {
   interface ContainerBindings {
@@ -45,14 +45,34 @@ export default class IntakeProvider {
 
     const edge = await this.#loadHostEdge()
     const config = this.app.config.get<IntakeConfig>('intake')
-    const prefix = config.routePrefix.replace(/\/$/, '') || '/__intake'
+    const drawer: IntakeDrawerConfig = {
+      mode: config.proxy ? 'proxy' : 'direct',
+      apiBase: config.proxy
+        ? config.routePrefix
+        : `${config.baseUrl}/v1/projects/${encodeURIComponent(config.projectId)}`,
+      otp: config.otp,
+      shortcut: config.shortcut,
+    }
 
+    const resourcesRoot = this.#resourcesRoot()
     edge.registerTag(
-      createIntakeDrawerTag(() => ({
-        apiPrefix: prefix,
-        otp: config.otp,
-      }))
+      createIntakeDrawerTag(() => ({ assetsPrefix: config.routePrefix, resourcesRoot, drawer }))
     )
+  }
+
+  /**
+   * Lets the controller stream intake uploads (videos up to 250 MB) to the Intake API:
+   * the body parser skips their multipart body instead of buffering it to temp files,
+   * so the host's `multipart.limit` does not apply to them.
+   */
+  #streamUploads(config: IntakeConfig) {
+    const multipart = this.app.config.get<{ processManually?: string[] } | undefined>(
+      'bodyparser.multipart',
+      undefined
+    )
+    if (!multipart || !Array.isArray(multipart.processManually)) return
+    const pattern = intakeUploadPattern(config)
+    if (!multipart.processManually.includes(pattern)) multipart.processManually.push(pattern)
   }
 
   async start() {
@@ -64,5 +84,6 @@ export default class IntakeProvider {
     const client = await this.app.container.make('ai2h.intake')
     const config = this.app.config.get<IntakeConfig>('intake')
     registerIntakeRoutes(router, client, config, this.#resourcesRoot())
+    if (config.proxy) this.#streamUploads(config)
   }
 }

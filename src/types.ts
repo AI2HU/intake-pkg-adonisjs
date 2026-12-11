@@ -73,9 +73,27 @@ export type IntakeConfig = {
   baseUrl: string
   apiKey: string
   projectId: string
+  /** Prefix of the proxy routes and of the drawer assets (normalized, e.g. `/__intake`). */
   routePrefix: string
   /** Owners unlock the drawer with an email OTP; the API key is not used by the proxy. */
   otp: boolean
+  /**
+   * The drawer goes through this app's routes under `routePrefix` (default). When `false`
+   * it calls the Intake API directly: needs `otp: true` and this site's origin in the
+   * Intake `CORS_ORIGINS`.
+   */
+  proxy: boolean
+  /** Key sequence that shows/hides the drawer, or `null` to keep its button always visible. */
+  shortcut: string | null
+}
+
+/** What the `@intakeDrawer()` tag gives the drawer script (`window.__AI2H_INTAKE__`). */
+export type IntakeDrawerConfig = {
+  mode: 'direct' | 'proxy'
+  /** `{baseUrl}/v1/projects/{projectId}` in direct mode, `routePrefix` in proxy mode. */
+  apiBase: string
+  otp: boolean
+  shortcut: string | null
 }
 
 /** What the caller may do on the project's intakes (`GET /v1/projects/{id}/authorization`). */
@@ -107,7 +125,8 @@ export type CreateIntakeInput = {
   imageUrls?: string[]
   clientContext?: IntakeClientContext
   files?: Array<{
-    data: Buffer | Uint8Array
+    /** Blob (e.g. `fs.openAsBlob`) to stream a large file instead of loading it. */
+    data: Blob | Buffer | Uint8Array
     filename: string
     contentType?: string
   }>

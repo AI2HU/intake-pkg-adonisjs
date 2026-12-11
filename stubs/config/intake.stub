@@ -12,6 +12,8 @@ const intakeConfig = defineConfig({
   projectId: env.get('INTAKE_PROJECT_ID', ''),
   routePrefix: '/__intake',
   otp: true,
+  // proxy: false,       // the browser calls the Intake API directly (needs otp and CORS_ORIGINS)
+  // shortcut: 'intake', // key sequence that shows the drawer; false keeps it always visible
 })
 
 export default intakeConfig

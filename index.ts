@@ -7,6 +7,7 @@ export type {
   IntakeAuthorization,
   IntakeCategory,
   IntakeConfig,
+  IntakeDrawerConfig,
   IntakeFileRead,
   IntakeListResponse,
   IntakeRead,
