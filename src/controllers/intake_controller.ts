@@ -194,6 +194,8 @@ export class IntakeController {
     const category = String(request.input('category') ?? '').trim()
     const body = String(request.input('body') ?? '').trim()
     const clientContext = parseClientContext(request.input('client_context'))
+    const linkedRaw = request.input('linked_intake_id')
+    const linkedIntakeId = typeof linkedRaw === 'string' && linkedRaw.trim() ? linkedRaw.trim() : undefined
     const labelsRaw = request.input('labels')
     let labels: string[] | undefined
     if (typeof labelsRaw === 'string' && labelsRaw.trim()) {
@@ -241,6 +243,7 @@ export class IntakeController {
           category: isCategory(category) ? category : undefined,
           body,
           labels,
+          linkedIntakeId,
           clientContext,
           files: files.length ? files : undefined,
         },

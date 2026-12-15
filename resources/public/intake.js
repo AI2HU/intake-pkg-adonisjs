@@ -206,6 +206,8 @@
     authzError: '',
     tab: 'create',
     bodyDraft: '',
+    /** The delivered request the draft follows up on ("Ça ne va pas"): { id, title }. */
+    followUp: null,
     files: [],
     intakes: [],
     listTotal: 0,
@@ -237,6 +239,9 @@
       else if (['track', 'clarify', 'verify', 'list'].includes(data.tab)) state.tab = 'track'
       if (['action', 'progress', 'done'].includes(data.trackFilter)) state.trackFilter = data.trackFilter
       if (typeof data.bodyDraft === 'string') state.bodyDraft = data.bodyDraft
+      if (data.followUp && typeof data.followUp.id === 'string') {
+        state.followUp = { id: data.followUp.id, title: String(data.followUp.title || '') }
+      }
       if (data.clarifyDrafts && typeof data.clarifyDrafts === 'object') {
         state.clarifyDrafts = data.clarifyDrafts
       }
@@ -256,6 +261,7 @@
           tab: state.tab,
           trackFilter: state.trackFilter,
           bodyDraft: state.bodyDraft,
+          followUp: state.followUp,
           clarifyDrafts: state.clarifyDrafts,
           clarifyCategories: state.clarifyCategories,
         })
@@ -443,6 +449,7 @@
 
   async function resetCreateForm() {
     state.bodyDraft = ''
+    state.followUp = null
     revokePreviews()
     state.files = []
     state.createError = ''
@@ -1056,6 +1063,7 @@
     payload.set('title', '')
     payload.set('body', body)
     payload.set('client_context', JSON.stringify(snapshotClientContext()))
+    if (state.followUp) payload.set('linked_intake_id', state.followUp.id)
     for (const entry of state.files) {
       payload.append('files', entry.file, entry.file.name)
     }
@@ -2748,6 +2756,7 @@
           'client_context',
           JSON.stringify({ ...snapshotClientContext(), page_url: request.pageUrl })
         )
+        if (state.followUp) payload.set('linked_intake_id', state.followUp.id)
         for (const file of request.files) payload.append('files', file, file.name)
         const response = await apiFetch(`${apiBase}/intakes`, {
           method: 'POST',
@@ -3029,6 +3038,7 @@
       count === 0 ? el('h3', { className: 'ai2h-intake-step__title', text: copy.title }) : null,
       count === 0 ? el('p', { className: 'ai2h-intake-step__lead', text: copy.lead }) : null,
       el('form', { className: 'ai2h-intake-create-form', novalidate: 'true', onSubmit: submitCreate }, [
+        renderFollowUp(),
         count > 0 ? el('div', { className: 'ai2h-intake-list' }, state.targets.map(renderTargetItem)) : null,
         renderTargetButton(count),
         el('div', { className: 'ai2h-intake-field', ...(count === 0 ? dropProps(addFiles) : {}) }, [
@@ -3298,6 +3308,25 @@
     ])
   }
 
+  function renderFollowUp() {
+    if (!state.followUp) return null
+    return el('div', { className: 'ai2h-intake-pending ai2h-intake-followup' }, [
+      el('span', {
+        text: `Suite de « ${state.followUp.title || 'votre demande'} » : elle quittera « À valider » à l’envoi.`,
+      }),
+      el('button', {
+        type: 'button',
+        className: 'ai2h-intake-followup__remove',
+        text: 'Retirer le lien',
+        onClick: () => {
+          state.followUp = null
+          saveMemory()
+          render()
+        },
+      }),
+    ])
+  }
+
   function renderVerifyCard(item) {
     const busy = state.verifyingId === item.intake_id
     const note = typeof item.intake_agent_note === 'string' ? item.intake_agent_note.trim() : ''
@@ -3329,6 +3358,7 @@
           onClick: () => {
             state.tab = 'create'
             state.createKind = ''
+            state.followUp = { id: item.intake_id, title: itemTitle(item) }
             state.bodyDraft = `À propos de « ${itemTitle(item)} » : `
             saveMemory()
             render()
@@ -3372,9 +3402,12 @@
 
   function renderDoneCard(item) {
     const archived = item.intake_status === 'archived'
+    // Archived because a follow-up was sent on it ("Ça ne va pas").
+    const followedUp =
+      archived && state.intakes.some((other) => other.intake_linked_intake_id === item.intake_id)
     return el('article', { className: 'ai2h-intake-card ai2h-intake-card--quiet' }, [
       el('div', { className: 'ai2h-intake-card__meta' }, [
-        renderBadge(archived ? 'Archivée' : 'Validée', archived ? 'muted' : 'ok'),
+        renderBadge(followedUp ? 'Reprise' : archived ? 'Archivée' : 'Validée', archived ? 'muted' : 'ok'),
         el('span', { text: formatDate(item.intake_verified_at || item.intake_updated_at) }),
       ]),
       el('h3', { className: 'ai2h-intake-card__title', text: itemTitle(item) }),
